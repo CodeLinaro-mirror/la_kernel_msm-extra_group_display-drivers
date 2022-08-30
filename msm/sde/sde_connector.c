@@ -210,6 +210,56 @@ static int sde_backlight_cooling_cb(struct notifier_block *nb,
 	return 0;
 }
 
+static ssize_t hbm_store(struct device *device, struct device_attribute *attr, const char *buf,
+			 size_t count)
+{
+	struct drm_connector *conn;
+	struct sde_connector *sde_conn;
+	struct dsi_display *dsi_display;
+	int rc;
+	bool cmd;
+
+	conn = dev_get_drvdata(device);
+	sde_conn = to_sde_connector(conn);
+	dsi_display = (struct dsi_display *)sde_conn->display;
+	rc = kstrtobool(buf, &cmd);
+	if (rc) {
+		SDE_ERROR("kstrtobool failed, rc = %d\n", rc);
+		return -EINVAL;
+	}
+	rc = sde_conn->ops.set_hbm(conn, cmd, dsi_display);
+	if (rc) {
+		SDE_ERROR("set HBM failed, rc = %d\n", rc);
+		return -EINVAL;
+	}
+	SDE_DEBUG("HBM: %s\n", cmd ? "ENABLED" : "DISABLED");
+	sde_conn->hbm_enabled = cmd;
+	return count;
+}
+
+static ssize_t hbm_show(struct device *device, struct device_attribute *attr, char *buf)
+{
+	struct drm_connector *conn;
+	struct sde_connector *sde_conn;
+
+	conn = dev_get_drvdata(device);
+	sde_conn = to_sde_connector(conn);
+
+	SDE_DEBUG("HBM: %s\n", sde_conn->hbm_enabled ? "ENABLED" : "DISABLED");
+	return scnprintf(buf, PAGE_SIZE, "%d\n", sde_conn->hbm_enabled);
+}
+static DEVICE_ATTR_RW(hbm);
+
+static struct attribute *bl_dev_attrs[] = { &dev_attr_hbm.attr, NULL };
+
+static const struct attribute_group bl_attr_group = {
+	.attrs = bl_dev_attrs,
+};
+static const struct attribute_group *bl_attr_groups[] = {
+	&bl_attr_group,
+	NULL,
+};
+
 static int sde_backlight_setup(struct sde_connector *c_conn,
 					struct drm_device *dev)
 {
@@ -251,7 +301,8 @@ static int sde_backlight_setup(struct sde_connector *c_conn,
 		return -ENODEV;
 	}
 	c_conn->thermal_max_brightness = bl_config->brightness_max_level;
-
+	if (sysfs_create_groups(&c_conn->bl_device->dev.kobj, bl_attr_groups))
+		pr_warn("unable to create device groups\n");
 	/**
 	 * In TVM, thermal cooling device is not enabled. Registering with dummy
 	 * thermal device will return a NULL leading to a failure. So skip it.

@@ -870,4 +870,13 @@ int dsi_display_ctrl_vreg_on(struct dsi_display *display);
  */
 int dsi_display_ctrl_vreg_off(struct dsi_display *display);
 
+/**
+ * dsi_display_set_hbm() - set up hbm
+ * @connector: Pointer to drm connector structure
+ * @cmd: 0 turn off the hbm, 1 turn on the hbm
+ * @display: Pointer to private display structure
+ * Return: Zero on Success
+ */
+int dsi_display_set_hbm(struct drm_connector *connector, bool cmd, void *disp);
+
 #endif /* _DSI_DISPLAY_H_ */
