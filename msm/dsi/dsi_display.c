@@ -1378,6 +1378,21 @@ int dsi_display_set_power(struct drm_connector *connector,
 	return rc;
 }
 
+int dsi_display_set_hbm(struct drm_connector *connector, bool cmd, void *disp)
+{
+	struct dsi_display *display = disp;
+	int rc = 0;
+
+	if (!display || !display->panel) {
+		DSI_ERR("invalid display/panel\n");
+		return -EINVAL;
+	}
+
+	DSI_INFO("Write command, HBM %s\n", cmd ? "on" : "off");
+	rc = dsi_panel_set_hbm(display->panel, cmd);
+	return rc;
+}
+
 #if IS_ENABLED(CONFIG_DEBUG_FS)
 static bool dsi_display_is_te_based_esd(struct dsi_display *display)
 {

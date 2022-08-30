@@ -438,6 +438,14 @@ struct sde_connector_ops {
 	 */
 	int (*update_transfer_time)(void *display, u32 transfer_time);
 
+	/**
+	 * set_hbm() - set up hbm
+	 * @connector: Pointer to drm connector structure
+	 * @cmd: 0 turn off the hbm, 1 turn on the hbm
+	 * @display: Pointer to private display structure
+	 * Return: Zero on Success
+	 */
+	int (*set_hbm)(struct drm_connector *connector, bool cmd, void *disp);
 };
 
 /**
@@ -557,6 +565,7 @@ struct sde_misr_sign {
  * @misr_event_notify_enabled: Flag to indicate if misr event notify is enabled or not
  * @previous_misr_sign: store previous misr signature
  * @hwfence_wb_retire_fences_enable: enable hw-fences for wb retire-fence
+ * @hbm_enabled: Enabled high brightness mode or not
  */
 struct sde_connector {
 	struct drm_connector base;
@@ -638,6 +647,8 @@ struct sde_connector {
 	struct sde_misr_sign previous_misr_sign;
 
 	bool hwfence_wb_retire_fences_enable;
+
+	bool hbm_enabled;
 };
 
 /**
