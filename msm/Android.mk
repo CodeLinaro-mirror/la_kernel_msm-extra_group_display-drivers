@@ -10,7 +10,7 @@ ifneq ($(findstring opensource,$(LOCAL_PATH)),)
 	DISPLAY_BLD_DIR := $(TOP)/vendor/qcom/opensource/display-drivers
 endif # opensource
 
-DLKM_DIR := $(TOP)/device/qcom/common/dlkm
+DLKM_DIR := $(TOP)/$(BOARD_COMMON_DIR)/dlkm
 
 LOCAL_ADDITIONAL_DEPENDENCIES := $(wildcard $(LOCAL_PATH)/**/*) $(wildcard $(LOCAL_PATH)/*)
 
