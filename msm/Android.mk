@@ -3,11 +3,13 @@ DISPLAY_SELECT := CONFIG_DRM_MSM=m
 LOCAL_PATH := $(call my-dir)
 include $(CLEAR_VARS)
 
+BOARD_OPENSOURCE_DIR ?= vendor/qcom/opensource
+
 # This makefile is only for DLKM
 ifneq ($(findstring vendor,$(LOCAL_PATH)),)
 
 ifneq ($(findstring opensource,$(LOCAL_PATH)),)
-	DISPLAY_BLD_DIR := $(TOP)/vendor/qcom/opensource/display-drivers
+	DISPLAY_BLD_DIR := $(TOP)/$(BOARD_OPENSOURCE_DIR)/display-drivers
 endif # opensource
 
 DLKM_DIR := $(TOP)/$(BOARD_COMMON_DIR)/dlkm
