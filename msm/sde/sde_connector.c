@@ -3295,11 +3295,32 @@ static ssize_t panel_power_state_show(struct device *device,
 {
 	struct drm_connector *conn;
 	struct sde_connector *sde_conn;
+	const char *statestr;
 
 	conn = dev_get_drvdata(device);
 	sde_conn = to_sde_connector(conn);
 
-	return scnprintf(buf, PAGE_SIZE, "%d\n", sde_conn->last_panel_power_mode);
+	switch (sde_conn->last_panel_power_mode) {
+	case DRM_MODE_DPMS_ON:
+		if (sde_conn->hbm_enabled)
+			statestr = "HBM@60Hz";
+		else
+			statestr = "ON@60Hz";
+		break;
+	case DRM_MODE_DPMS_STANDBY:
+	case DRM_MODE_DPMS_SUSPEND:
+		statestr = "LP@30Hz";
+		break;
+	case DRM_MODE_DPMS_OFF:
+		statestr = "OFF";
+		break;
+	default:
+		statestr = "Unknown";
+		SDE_ERROR("Invalid display state %d\n", sde_conn->last_panel_power_mode);
+		break;
+	}
+
+	return scnprintf(buf, PAGE_SIZE, "%s\n", statestr);
 }
 
 static ssize_t twm_enable_store(struct device *device,
