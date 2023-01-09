@@ -3301,17 +3301,23 @@ static ssize_t panel_power_state_show(struct device *device,
 	sde_conn = to_sde_connector(conn);
 
 	switch (sde_conn->last_panel_power_mode) {
-	case DRM_MODE_DPMS_ON:
+	case SDE_MODE_DPMS_ON:
 		if (sde_conn->hbm_enabled)
 			statestr = "HBM@60Hz";
 		else
 			statestr = "ON@60Hz";
 		break;
-	case DRM_MODE_DPMS_STANDBY:
-	case DRM_MODE_DPMS_SUSPEND:
+	case SDE_MODE_DPMS_LP1:
+	case SDE_MODE_DPMS_LP2:
 		statestr = "LP@30Hz";
 		break;
-	case DRM_MODE_DPMS_OFF:
+	case SDE_MODE_DPMS_STANDBY:
+		statestr = "STANDBY";
+		break;
+	case SDE_MODE_DPMS_SUSPEND:
+		statestr = "SUSPEND";
+		break;
+	case SDE_MODE_DPMS_OFF:
 		statestr = "OFF";
 		break;
 	default:
