@@ -717,8 +717,8 @@ static int _sde_connector_update_power_locked(struct sde_connector *c_conn)
 	}
 
 	SDE_EVT32(connector->base.id, c_conn->dpms_mode, c_conn->lp_mode, mode);
-	SDE_DEBUG("conn %d - dpms %d, lp %d, panel %d\n", connector->base.id,
-			c_conn->dpms_mode, c_conn->lp_mode, mode);
+	SDE_INFO("conn %d - dpms %d, lp %d, panel %d\n", connector->base.id, c_conn->dpms_mode,
+		 c_conn->lp_mode, mode);
 
 	if (mode != c_conn->last_panel_power_mode && c_conn->ops.set_power) {
 		display = c_conn->display;
