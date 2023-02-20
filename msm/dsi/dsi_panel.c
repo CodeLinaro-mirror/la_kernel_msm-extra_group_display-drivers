@@ -2487,6 +2487,54 @@ error:
 	return rc;
 }
 
+static int dsi_panel_parse_bl_list(struct dsi_panel *panel)
+{
+	struct dsi_parser_utils *utils = &panel->utils;
+	int val, rc = 0, interactive_reg = 0, aod_reg = 0;
+	u32 *bl_step_list;
+
+	panel->bl_config.bl_step_list_length = 0;
+
+	val = utils->count_u32_elems(utils->data, "qcom,dsi-bl-step-list");
+	if (val <= 0) {
+		DSI_INFO("[%s] optional bl step list not defined, val:%d\n", panel->name, val);
+		return rc;
+	}
+
+	rc = utils->read_u32(utils->data, "qcom,dsi-bl-inter-dbv-reg", &interactive_reg);
+
+	// The registers to write to need to be defined if using manual dbv
+	if (rc) {
+		DSI_WARN("[%s] qcom,dsi-bl-inter-dbv-reg not defined, val:%d\n", panel->name,
+			 interactive_reg);
+		return rc;
+	}
+	panel->bl_config.inter_dbv_reg = interactive_reg;
+
+	rc = utils->read_u32(utils->data, "qcom,dsi-bl-aod-dbv-reg", &aod_reg);
+
+	if (rc) {
+		DSI_WARN("[%s] qcom,dsi-bl-aod-dbv-reg not defined, val:%d\n", panel->name,
+			 aod_reg);
+		return rc;
+	}
+	panel->bl_config.aod_dbv_reg = aod_reg;
+
+	bl_step_list = kcalloc(val, sizeof(u32), GFP_KERNEL);
+	if (!bl_step_list)
+		return -ENOMEM;
+
+	rc = utils->read_u32_array(utils->data, "qcom,dsi-bl-step-list", bl_step_list, val);
+	if (rc) {
+		kfree(bl_step_list);
+		return rc;
+	}
+
+	panel->bl_config.bl_step_list_length = val;
+	panel->bl_config.bl_step_list = bl_step_list;
+	return rc;
+}
+
 static int dsi_panel_parse_bl_config(struct dsi_panel *panel)
 {
 	int rc = 0;
@@ -2518,6 +2566,10 @@ static int dsi_panel_parse_bl_config(struct dsi_panel *panel)
 			 panel->name, bl_type);
 		panel->bl_config.type = DSI_BACKLIGHT_UNKNOWN;
 	}
+
+	rc = dsi_panel_parse_bl_list(panel);
+	if (rc)
+		DSI_DEBUG("[%s] No valid dsi_panel_parse_bl_list\n", panel->name);
 
 	data = utils->get_property(utils->data, "qcom,bl-update-flag", NULL);
 	if (!data) {
@@ -3748,6 +3800,7 @@ void dsi_panel_put(struct dsi_panel *panel)
 	dsi_panel_esd_config_deinit(&panel->esd_config);
 
 	kfree(panel->avr_caps.avr_step_fps_list);
+	kfree(panel->bl_config.bl_step_list);
 	kfree(panel);
 }
 
