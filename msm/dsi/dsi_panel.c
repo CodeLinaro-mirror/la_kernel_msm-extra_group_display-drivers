@@ -39,6 +39,13 @@
 #define RSCC_MODE_THRESHOLD_TIME_US 40
 #define DCS_COMMAND_THRESHOLD_TIME_US 40
 
+static u32 interactive_to_aod_brightness(u32 interactive_brightness, struct dsi_panel *panel)
+{
+	return (interactive_brightness >= panel->bl_config.bl_step_list_length) ?
+		       panel->bl_config.bl_max_level :
+		       panel->bl_config.bl_step_list[interactive_brightness];
+}
+
 static void dsi_dce_prepare_pps_header(char *buf, u32 pps_delay_ms)
 {
 	char *bp;
@@ -577,6 +584,20 @@ static int dsi_panel_update_backlight(struct dsi_panel *panel,
 	rc = mipi_dsi_dcs_set_display_brightness(dsi, bl_lvl);
 	if (rc < 0)
 		DSI_ERR("failed to update dcs backlight:%d\n", bl_lvl);
+
+	if (panel->bl_config.bl_step_list_length) {
+		u32 aod_brightness = interactive_to_aod_brightness(bl_lvl, panel);
+		u8 payload[2] = { aod_brightness & 0xff, (aod_brightness >> 8) & 0xff };
+
+		rc = mipi_dsi_dcs_write(dsi, panel->bl_config.aod_dbv_reg, payload,
+					sizeof(payload));
+
+		if (rc < 0)
+			DSI_ERR("failed to update aod backlight:%d\n", aod_brightness);
+		else
+			DSI_INFO("brightness: inter: %u, aod: %u, length: %u", bl_lvl,
+				 aod_brightness, panel->bl_config.bl_step_list_length);
+	}
 
 	if (unlikely(panel->bl_config.lp_mode))
 		dsi->mode_flags = mode_flags;
