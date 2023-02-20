@@ -153,6 +153,12 @@ struct dsi_backlight_config {
 
 	/* DCS params */
 	bool lp_mode;
+
+	/* AoD brightness params */
+	u32 *bl_step_list;
+	u32 bl_step_list_length;
+	u16 aod_dbv_reg;
+	u16 inter_dbv_reg;
 };
 
 struct dsi_reset_seq {
