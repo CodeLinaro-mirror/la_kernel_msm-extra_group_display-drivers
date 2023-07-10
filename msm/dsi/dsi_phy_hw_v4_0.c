@@ -403,6 +403,9 @@ static void dsi_phy_hw_dphy_enable(struct dsi_phy_hw *phy,
 		vreg_ctrl_1 = 0x19;
 	}
 
+	if (cfg->dsi_phy_vreg_ctrl != INVALID_DSI_PHY_VREG_CTRL)
+		vreg_ctrl_0 = cfg->dsi_phy_vreg_ctrl & 0xff;
+
 	split_link_enabled = cfg->split_link.enabled;
 	lanes_per_sublink = cfg->split_link.lanes_per_sublink;
 	/* de-assert digital and pll power down */

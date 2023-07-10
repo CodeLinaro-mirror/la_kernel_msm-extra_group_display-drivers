@@ -356,6 +356,17 @@ static int dsi_phy_settings_init(struct platform_device *pdev,
 		}
 	}
 
+	rc = of_property_read_u32(pdev->dev.of_node, "qcom,dsi-phy-vreg-ctrl",
+				  &phy->cfg.dsi_phy_vreg_ctrl);
+	if (rc) {
+		if (rc == -EINVAL)
+			DSI_PHY_INFO(phy, "dsi phy vreg_ctrl not present\n");
+		else
+			DSI_PHY_ERR(phy, "failed to parse dsi phy vreg_ctrl rc=%d\n", rc);
+
+		phy->cfg.dsi_phy_vreg_ctrl = INVALID_DSI_PHY_VREG_CTRL;
+	}
+
 	/* Actual timing values are dependent on panel */
 	timing->count_per_lane = phy->ver_info->timing_cfg_count;
 
