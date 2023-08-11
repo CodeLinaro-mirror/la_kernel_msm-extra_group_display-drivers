@@ -879,4 +879,16 @@ int dsi_display_ctrl_vreg_off(struct dsi_display *display);
  */
 int dsi_display_set_hbm(struct drm_connector *connector, bool cmd, void *disp);
 
+/**
+ * dsi_display_get_vendor_string() - Get panel's vendor string
+ * @connector: Pointer to drm connector structure
+ * @display: Pointer to private display structure
+ * @buf: String buffer
+ * @buf_len: String buffer length
+ *
+ * Return: Size of string written to buffer
+ */
+int dsi_display_get_vendor_string(struct drm_connector *connector, void *display, char *buf,
+				  u32 buf_len);
+
 #endif /* _DSI_DISPLAY_H_ */

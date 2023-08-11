@@ -446,6 +446,18 @@ struct sde_connector_ops {
 	 * Return: Zero on Success
 	 */
 	int (*set_hbm)(struct drm_connector *connector, bool cmd, void *disp);
+
+	/**
+	 * get_vendor_string() - Get panel's vendor string
+	 * @connector: Pointer to drm connector structure
+	 * @display: Pointer to private display structure
+	 * @buf: String buffer
+	 * @buf_len: String buffer length
+	 *
+	 * Return: String length written to buffer
+	 */
+	int (*get_vendor_string)(struct drm_connector *connector, void *display, char *buf,
+				 u32 buf_len);
 };
 
 /**

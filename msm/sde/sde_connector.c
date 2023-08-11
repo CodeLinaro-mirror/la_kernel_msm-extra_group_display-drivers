@@ -3386,14 +3386,35 @@ static ssize_t twm_enable_show(struct device *device,
 	return scnprintf(buf, PAGE_SIZE, "%d\n", sde_conn->twm_en);
 }
 
+static ssize_t vendor_string_show(struct device *device, struct device_attribute *attr, char *buf)
+{
+	struct drm_connector *conn;
+	struct sde_connector *sde_conn;
+	int len = 0;
+
+	conn = dev_get_drvdata(device);
+	sde_conn = to_sde_connector(conn);
+	if (!sde_conn->ops.get_vendor_string) {
+		SDE_ERROR("no cmd get_vendor_string for connector name %s\n", sde_conn->name);
+		return -EINVAL;
+	}
+
+	len = sde_conn->ops.get_vendor_string(conn, sde_conn->display, buf, PAGE_SIZE);
+	if (len <= 0) {
+		SDE_ERROR("cannot get vendor string %s\n", sde_conn->name);
+		return -EINVAL;
+	}
+
+	return len;
+}
+
 static DEVICE_ATTR_RO(panel_power_state);
 static DEVICE_ATTR_RW(twm_enable);
+static DEVICE_ATTR_RO(vendor_string);
 
-static struct attribute *sde_connector_dev_attrs[] = {
-	&dev_attr_panel_power_state.attr,
-	&dev_attr_twm_enable.attr,
-	NULL
-};
+static struct attribute *sde_connector_dev_attrs[] = { &dev_attr_panel_power_state.attr,
+						       &dev_attr_twm_enable.attr,
+						       &dev_attr_vendor_string.attr, NULL };
 
 static const struct attribute_group sde_connector_attr_group = {
 	.attrs = sde_connector_dev_attrs,
