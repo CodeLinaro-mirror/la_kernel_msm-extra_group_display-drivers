@@ -225,43 +225,63 @@ static int sde_backlight_cooling_cb(struct notifier_block *nb,
 static ssize_t hbm_store(struct device *device, struct device_attribute *attr, const char *buf,
 			 size_t count)
 {
-	struct drm_connector *conn;
-	struct sde_connector *sde_conn;
-	struct dsi_display *dsi_display;
 	int rc;
 	bool cmd;
 
-	conn = dev_get_drvdata(device);
-	sde_conn = to_sde_connector(conn);
-	dsi_display = (struct dsi_display *)sde_conn->display;
+	struct drm_connector *conn = dev_get_drvdata(device);
+	struct sde_connector *sde_conn = to_sde_connector(conn);
+	struct dsi_display *dsi_display = (struct dsi_display *)sde_conn->display;
+
 	rc = kstrtobool(buf, &cmd);
 	if (rc) {
 		SDE_ERROR("kstrtobool failed, rc = %d\n", rc);
 		return -EINVAL;
 	}
+	if (sde_conn->ops.set_hbm == NULL) {
+		SDE_ERROR("set_hbm operation is not supported");
+		return -EOPNOTSUPP;
+	}
+
+	mutex_lock(&sde_conn->lock);
+	if (cmd == sde_conn->hbm_enabled)
+		goto out;
+
+	if (cmd && sde_conn->last_panel_power_mode != SDE_MODE_DPMS_ON) {
+		SDE_ERROR("Cannot enable hbm when power mode is %d",
+			  sde_conn->last_panel_power_mode);
+		rc = -EPERM;
+		goto out;
+	}
+
 	rc = sde_conn->ops.set_hbm(conn, cmd, dsi_display);
 	if (rc) {
 		SDE_ERROR("set HBM failed, rc = %d\n", rc);
-		return -EINVAL;
+		goto out;
 	}
+	sde_conn->hbm_enabled = cmd;
+
+	pwr_state_changed(sde_conn);
 	SDE_DEBUG("HBM: %s\n", cmd ? "ENABLED" : "DISABLED");
-	if (cmd != sde_conn->hbm_enabled) {
-		sde_conn->hbm_enabled = cmd;
-		pwr_state_changed(sde_conn);
-	}
-	return count;
+
+out:
+	mutex_unlock(&sde_conn->lock);
+	return rc ? rc : count;
 }
 
 static ssize_t hbm_show(struct device *device, struct device_attribute *attr, char *buf)
 {
 	struct drm_connector *conn;
 	struct sde_connector *sde_conn;
+	bool hbm_enabled;
 
 	conn = dev_get_drvdata(device);
 	sde_conn = to_sde_connector(conn);
 
-	SDE_DEBUG("HBM: %s\n", sde_conn->hbm_enabled ? "ENABLED" : "DISABLED");
-	return scnprintf(buf, PAGE_SIZE, "%d\n", sde_conn->hbm_enabled);
+	mutex_lock(&sde_conn->lock);
+	hbm_enabled = sde_conn->hbm_enabled;
+	mutex_unlock(&sde_conn->lock);
+	SDE_DEBUG("HBM: %s\n", hbm_enabled ? "ENABLED" : "DISABLED");
+	return scnprintf(buf, PAGE_SIZE, "%d", hbm_enabled);
 }
 static DEVICE_ATTR_RW(hbm);
 
@@ -730,6 +750,12 @@ static int _sde_connector_update_power_locked(struct sde_connector *c_conn)
 	if (mode != c_conn->last_panel_power_mode && c_conn->ops.set_power) {
 		display = c_conn->display;
 		set_power = c_conn->ops.set_power;
+
+		if (c_conn->hbm_enabled && mode != SDE_MODE_DPMS_ON) {
+			SDE_INFO("turn off the hbm before the power state is changed");
+			c_conn->ops.set_hbm(connector, false, display);
+			c_conn->hbm_enabled = false;
+		}
 
 		mutex_unlock(&c_conn->lock);
 		rc = set_power(connector, mode, display);
