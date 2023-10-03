@@ -411,7 +411,7 @@ static int dsi_panel_power_off(struct dsi_panel *panel)
 		return rc;
 	}
 
-	if (gpio_is_valid(panel->reset_config.disp_en_gpio))
+	if (gpio_is_valid(panel->reset_config.disp_en_gpio) && !panel->en_gpio_always_on)
 		gpio_set_value(panel->reset_config.disp_en_gpio, 0);
 
 	if (gpio_is_valid(panel->reset_config.reset_gpio) &&
@@ -2230,6 +2230,8 @@ static int dsi_panel_parse_misc_features(struct dsi_panel *panel)
 	panel->lp11_init = utils->read_bool(utils->data,
 			"qcom,mdss-dsi-lp11-init");
 
+	panel->en_gpio_always_on = utils->read_bool(utils->data, "qcom,platform-en-gpio-always-on");
+
 	panel->reset_gpio_always_on = utils->read_bool(utils->data,
 			"qcom,platform-reset-gpio-always-on");
 
@@ -3822,6 +3824,13 @@ void dsi_panel_put(struct dsi_panel *panel)
 
 	/* free resources allocated for ESD check */
 	dsi_panel_esd_config_deinit(&panel->esd_config);
+
+	/* Pull EN and RST pin low while system is powering off */
+	if (gpio_is_valid(panel->reset_config.disp_en_gpio) &&
+	    gpio_is_valid(panel->reset_config.reset_gpio)) {
+		gpio_set_value(panel->reset_config.reset_gpio, 0);
+		gpio_set_value(panel->reset_config.disp_en_gpio, 0);
+	}
 
 	kfree(panel->avr_caps.avr_step_fps_list);
 	kfree(panel->bl_config.bl_step_list);

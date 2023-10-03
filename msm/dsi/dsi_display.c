@@ -5993,6 +5993,7 @@ static const struct component_ops dsi_display_comp_ops = {
 static struct platform_driver dsi_display_driver = {
 	.probe = dsi_display_dev_probe,
 	.remove = dsi_display_dev_remove,
+	.shutdown = dsi_display_dev_shutdown,
 	.driver = {
 		.name = "msm-dsi-display",
 		.of_match_table = dsi_display_dt_match,
@@ -6216,6 +6217,13 @@ int dsi_display_dev_remove(struct platform_device *pdev)
 	platform_set_drvdata(pdev, NULL);
 	devm_kfree(&pdev->dev, display);
 	return rc;
+}
+
+void dsi_display_dev_shutdown(struct platform_device *pdev)
+{
+	struct dsi_display *display = platform_get_drvdata(pdev);
+
+	(void)_dsi_display_dev_deinit(display);
 }
 
 int dsi_display_get_num_of_displays(void)
