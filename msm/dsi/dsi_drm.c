@@ -4,7 +4,7 @@
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
  */
 
-
+#include <linux/jhash.h>
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_atomic.h>
 
@@ -1043,13 +1043,13 @@ void dsi_connector_put_modes(struct drm_connector *connector,
 	dsi_display->modes = NULL;
 }
 
-
 static int dsi_drm_update_edid_name(struct edid *edid, const char *name)
 {
 	u8 *dtd = (u8 *)&edid->detailed_timings[3];
 	u8 standard_header[] = {0x00, 0x00, 0x00, 0xFE, 0x00};
 	u32 dtd_size = 18;
 	u32 header_size = sizeof(standard_header);
+	u32 hash;
 
 	if (!name)
 		return -EINVAL;
@@ -1058,9 +1058,10 @@ static int dsi_drm_update_edid_name(struct edid *edid, const char *name)
 	memcpy(dtd, standard_header, header_size);
 
 	dtd_size -= header_size;
-	dtd_size = min_t(u32, dtd_size, strlen(name));
 
-	memcpy(dtd + header_size, name, dtd_size);
+	/* Hash name into 4 bytes(8 hex characters) string */
+	hash = jhash(name, strlen(name), 0);
+	scnprintf(dtd + header_size, dtd_size, "%08lx\n", hash);
 
 	return 0;
 }
