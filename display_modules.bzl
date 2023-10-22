@@ -178,8 +178,8 @@ module_entry(
             },
       },
       deps = [
-         "//vendor/qcom/opensource/mm-drivers/hw_fence:%b_msm_hw_fence",
-         "//vendor/qcom/opensource/mm-drivers/sync_fence:%b_sync_fence",
-         "//vendor/qcom/opensource/mm-drivers/msm_ext_display:%b_msm_ext_display",
+         "//vendor/qcom/opensource/monaco/mm-drivers/hw_fence:%b_msm_hw_fence",
+         "//vendor/qcom/opensource/monaco/mm-drivers/sync_fence:%b_sync_fence",
+         "//vendor/qcom/opensource/monaco/mm-drivers/msm_ext_display:%b_msm_ext_display",
       ],
 )
