@@ -872,13 +872,13 @@ int dsi_display_ctrl_vreg_on(struct dsi_display *display);
 int dsi_display_ctrl_vreg_off(struct dsi_display *display);
 
 /**
- * dsi_display_set_hbm() - set up hbm
+ * dsi_display_set_hbm() - Set HBM
  * @connector: Pointer to drm connector structure
- * @cmd: 0 turn off the hbm, 1 turn on the hbm
+ * @brightness: brightness level, -1 to disable HBM
  * @display: Pointer to private display structure
  * Return: Zero on Success
  */
-int dsi_display_set_hbm(struct drm_connector *connector, bool cmd, void *disp);
+int dsi_display_set_hbm(struct drm_connector *connector, int brightness, void *disp);
 
 /**
  * dsi_display_get_vendor_string() - Get panel's vendor string

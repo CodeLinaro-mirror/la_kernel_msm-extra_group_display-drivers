@@ -129,6 +129,7 @@ struct dsi_backlight_config {
 	u32 bl_min_level;
 	u32 bl_max_level;
 	u32 brightness_max_level;
+	u32 brightness_default_level;
 	/* current brightness value */
 	u32 brightness;
 	u32 bl_level;
@@ -159,6 +160,13 @@ struct dsi_backlight_config {
 	u32 bl_step_list_length;
 	u16 aod_dbv_reg;
 	u16 inter_dbv_reg;
+
+	/* HBM params */
+	u16 hbm_dbv_reg;
+	u32 hbm_bl_min_level;
+	u32 hbm_bl_max_level;
+	u32 hbm_transition_point;
+	bool is_hbm_on;
 };
 
 struct dsi_reset_seq {
@@ -367,7 +375,7 @@ int dsi_panel_unprepare(struct dsi_panel *panel);
 
 int dsi_panel_post_unprepare(struct dsi_panel *panel);
 
-int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl);
+int dsi_panel_set_backlight_locked(struct dsi_panel *panel, u32 bl_lvl);
 
 int dsi_panel_update_pps(struct dsi_panel *panel);
 
@@ -421,5 +429,5 @@ void dsi_panel_destroy_cmd_packets(struct dsi_panel_cmd_set *set);
 
 void dsi_panel_dealloc_cmd_packets(struct dsi_panel_cmd_set *set);
 
-int dsi_panel_set_hbm(struct dsi_panel *panel, bool enable);
+int dsi_panel_set_hbm_locked(struct dsi_panel *panel, int brightness);
 #endif /* _DSI_PANEL_H_ */

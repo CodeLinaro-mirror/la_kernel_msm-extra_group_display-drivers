@@ -439,13 +439,13 @@ struct sde_connector_ops {
 	int (*update_transfer_time)(void *display, u32 transfer_time);
 
 	/**
-	 * set_hbm() - set up hbm
+	 * set_hbm() - Set hbm
 	 * @connector: Pointer to drm connector structure
-	 * @cmd: 0 turn off the hbm, 1 turn on the hbm
+	 * @brightness: Brightness level, -1 to disable HBM
 	 * @display: Pointer to private display structure
 	 * Return: Zero on Success
 	 */
-	int (*set_hbm)(struct drm_connector *connector, bool cmd, void *disp);
+	int (*set_hbm)(struct drm_connector *connector, int brightness, void *disp);
 
 	/**
 	 * get_vendor_string() - Get panel's vendor string
@@ -659,8 +659,6 @@ struct sde_connector {
 	struct sde_misr_sign previous_misr_sign;
 
 	bool hwfence_wb_retire_fences_enable;
-
-	bool hbm_enabled;
 };
 
 /**

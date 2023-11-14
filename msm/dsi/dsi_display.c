@@ -240,8 +240,6 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 		goto error;
 	}
 
-	panel->bl_config.bl_level = bl_lvl;
-
 	/* scale backlight */
 	bl_scale = panel->bl_config.bl_scale;
 	bl_temp = bl_lvl * bl_scale / MAX_BL_SCALE_LEVEL;
@@ -266,9 +264,24 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 	DSI_DEBUG("bl_scale = %u, bl_scale_sv = %u, bl_lvl = %u\n",
 		bl_scale, bl_scale_sv, (u32)bl_temp);
 
-	rc = dsi_panel_set_backlight(panel, (u32)bl_temp);
-	if (rc)
+	if (bl_temp > panel->bl_config.hbm_transition_point) {
+		bl_temp -= (panel->bl_config.hbm_transition_point + 1);
+		bl_temp += panel->bl_config.hbm_bl_min_level;
+
+		rc = dsi_panel_set_hbm_locked(panel, (u32)bl_temp);
+	} else {
+		if (panel->bl_config.is_hbm_on)
+			rc = dsi_panel_set_hbm_locked(panel, -1);
+
+		rc |= dsi_panel_set_backlight_locked(panel, (u32)bl_temp);
+	}
+
+	if (rc) {
 		DSI_ERR("unable to set backlight\n");
+		goto error;
+	}
+
+	panel->bl_config.bl_level = bl_lvl;
 
 error:
 	mutex_unlock(&panel->panel_lock);
@@ -1378,7 +1391,7 @@ int dsi_display_set_power(struct drm_connector *connector,
 	return rc;
 }
 
-int dsi_display_set_hbm(struct drm_connector *connector, bool cmd, void *disp)
+int dsi_display_set_hbm(struct drm_connector *connector, int brightness, void *disp)
 {
 	struct dsi_display *display = disp;
 	int rc = 0;
@@ -1388,8 +1401,11 @@ int dsi_display_set_hbm(struct drm_connector *connector, bool cmd, void *disp)
 		return -EINVAL;
 	}
 
-	DSI_INFO("Write command, HBM %s\n", cmd ? "on" : "off");
-	rc = dsi_panel_set_hbm(display->panel, cmd);
+	mutex_lock(&display->panel->panel_lock);
+	DSI_INFO("Set HBM, brightness = %d\n", brightness);
+	rc = dsi_panel_set_hbm_locked(display->panel, brightness);
+	mutex_unlock(&display->panel->panel_lock);
+
 	return rc;
 }
 
