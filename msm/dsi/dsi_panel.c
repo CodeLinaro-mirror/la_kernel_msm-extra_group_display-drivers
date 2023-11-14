@@ -42,7 +42,7 @@
 static u32 interactive_to_aod_brightness(u32 interactive_brightness, struct dsi_panel *panel)
 {
 	return (interactive_brightness >= panel->bl_config.bl_step_list_length) ?
-		       panel->bl_config.bl_max_level :
+		       panel->bl_config.hbm_transition_point :
 		       panel->bl_config.bl_step_list[interactive_brightness];
 }
 
@@ -659,7 +659,7 @@ error:
 	return rc;
 }
 
-int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
+int dsi_panel_set_backlight_locked(struct dsi_panel *panel, u32 bl_lvl)
 {
 	int rc = 0;
 	struct dsi_backlight_config *bl = &panel->bl_config;
@@ -2516,7 +2516,7 @@ error:
 static int dsi_panel_parse_bl_list(struct dsi_panel *panel)
 {
 	struct dsi_parser_utils *utils = &panel->utils;
-	int val, rc = 0, interactive_reg = 0, aod_reg = 0;
+	int val, rc = 0, interactive_reg = 0, aod_reg = 0, hbm_reg = 0;
 	u32 *bl_step_list;
 
 	panel->bl_config.bl_step_list_length = 0;
@@ -2545,6 +2545,14 @@ static int dsi_panel_parse_bl_list(struct dsi_panel *panel)
 		return rc;
 	}
 	panel->bl_config.aod_dbv_reg = aod_reg;
+
+	rc = utils->read_u32(utils->data, "qcom,dsi-bl-hbm-dbv-reg", &hbm_reg);
+	if (rc) {
+		DSI_WARN("[%s] qcom,dsi-bl-hbm-dbv-reg not defined, val:%d\n", panel->name,
+			 hbm_reg);
+		return rc;
+	}
+	panel->bl_config.hbm_dbv_reg = hbm_reg;
 
 	bl_step_list = kcalloc(val, sizeof(u32), GFP_KERNEL);
 	if (!bl_step_list)
@@ -2632,15 +2640,59 @@ static int dsi_panel_parse_bl_config(struct dsi_panel *panel)
 		panel->bl_config.bl_max_level = val;
 	}
 
+	rc = utils->read_u32(utils->data, "qcom,mdss-brightness-default-level", &val);
+	if (rc) {
+		rc = 0;
+		panel->bl_config.brightness_default_level = panel->bl_config.bl_max_level;
+		DSI_DEBUG("[%s] brigheness-default-level unspecified, defaulting to %d\n",
+			  panel->name, panel->bl_config.brightness_default_level);
+	} else {
+		panel->bl_config.brightness_default_level = val;
+	}
+
 	rc = utils->read_u32(utils->data, "qcom,mdss-brightness-max-level",
 		&val);
 	if (rc) {
-		DSI_DEBUG("[%s] brigheness-max-level unspecified, defaulting to 255\n",
-			 panel->name);
-		panel->bl_config.brightness_max_level = 255;
 		rc = 0;
+		panel->bl_config.brightness_max_level = 255;
+		DSI_DEBUG("[%s] brigheness-max-level unspecified, defaulting to %d\n", panel->name,
+			  panel->bl_config.brightness_max_level);
 	} else {
 		panel->bl_config.brightness_max_level = val;
+	}
+
+	rc = utils->read_u32(utils->data, "qcom,mdss-dsi-bl-hbm-min-level", &val);
+	if (rc) {
+		rc = 0;
+		panel->bl_config.hbm_bl_min_level = 1;
+		DSI_DEBUG("[%s] hbm-bl-min-level unspecified, defaulting to %d\n", panel->name,
+			  panel->bl_config.hbm_bl_min_level);
+	} else {
+		panel->bl_config.hbm_bl_min_level = val;
+	}
+
+	rc = utils->read_u32(utils->data, "qcom,mdss-dsi-bl-hbm-max-level", &val);
+	if (rc) {
+		rc = 0;
+		panel->bl_config.hbm_bl_max_level = 0;
+		DSI_DEBUG("[%s] hbm-bl-max-level unspecified, defaulting to %d\n", panel->name,
+			  panel->bl_config.hbm_bl_max_level);
+	} else {
+		panel->bl_config.hbm_bl_max_level = val;
+	}
+
+	if (panel->bl_config.hbm_bl_min_level > panel->bl_config.hbm_bl_max_level) {
+		panel->bl_config.hbm_transition_point = panel->bl_config.bl_max_level;
+		DSI_WARN(
+			"[%s] HBM bl level is disabled due to incorrect setting, hbm_bl_min_level=%d, hbm_bl_max_level=%d\n",
+			panel->name, panel->bl_config.hbm_bl_min_level,
+			panel->bl_config.hbm_bl_max_level);
+	} else {
+		panel->bl_config.hbm_transition_point =
+			panel->bl_config.bl_max_level -
+			(panel->bl_config.hbm_bl_max_level - panel->bl_config.hbm_bl_min_level + 1);
+		DSI_DEBUG("[%s] HBM transition point=%d\n", panel->name,
+			  panel->bl_config.hbm_transition_point);
 	}
 
 	panel->bl_config.bl_inverted_dbv = utils->read_bool(utils->data,
@@ -4540,24 +4592,41 @@ exit:
 	return rc;
 }
 
-int dsi_panel_set_hbm(struct dsi_panel *panel, bool enable)
+int dsi_panel_set_hbm_locked(struct dsi_panel *panel, int brightness)
 {
 	int rc = 0;
+	bool hbm_on = (brightness != -1);
+	struct mipi_dsi_device *dsi = NULL;
+	u8 payload[2] = { (u32)brightness & 0xff, ((u32)brightness >> 8) & 0xff };
 
-	if (!panel) {
+	if (!panel || (brightness < -1) || (brightness > 0xffff)) {
 		DSI_ERR("invalid params\n");
 		return -EINVAL;
 	}
 
-	mutex_lock(&panel->panel_lock);
-	if (!panel->panel_initialized)
-		goto exit;
+	dsi = &panel->mipi_device;
 
-	rc = dsi_panel_tx_cmd_set(panel, enable ? DSI_CMD_SET_HBM_ON : DSI_CMD_SET_HBM_OFF);
-	if (rc)
-		DSI_ERR("[%s] failed to send DSI_CMD_SET_HBM cmd, rc=%d\n", panel->name, rc);
-exit:
-	mutex_unlock(&panel->panel_lock);
+	if (!panel->panel_initialized)
+		return 0;
+
+	rc = mipi_dsi_dcs_write(dsi, panel->bl_config.hbm_dbv_reg, payload, sizeof(payload));
+	if (rc) {
+		DSI_ERR("[%s] failed to set HBM brightness, rc=%d\n", panel->name, rc);
+		return rc;
+	}
+
+	if (hbm_on)
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_HBM_ON);
+	else
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_HBM_OFF);
+
+	if (rc) {
+		DSI_ERR("[%s] failed to send DSI_CMD_SET_HBM cmd, hbm_on = %d, rc=%d\n",
+			panel->name, hbm_on, rc);
+		return rc;
+	}
+
+	panel->bl_config.is_hbm_on = hbm_on;
 	return rc;
 }
 

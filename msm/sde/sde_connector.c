@@ -131,6 +131,7 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 	int rc = 0;
 	struct sde_kms *sde_kms;
 	int brightness_changed = 0;
+	int prev_hbm_state = 0;
 
 	sde_kms = sde_connector_get_kms(&c_conn->base);
 	if (!sde_kms) {
@@ -151,10 +152,6 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 	if (brightness > c_conn->thermal_max_brightness)
 		brightness = c_conn->thermal_max_brightness;
 
-	// TODO(b/300325257): Remove this once we finish HBM multiple level support
-	// HBM brightness request will be ignored and treated as NBM max level
-	brightness = min(brightness, 0xff);
-
 	brightness_changed = !(display->panel->bl_config.brightness == brightness);
 
 	display->panel->bl_config.brightness = brightness;
@@ -162,12 +159,23 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 	bl_lvl = mult_frac(brightness, display->panel->bl_config.bl_max_level,
 			display->panel->bl_config.brightness_max_level);
 
-	if (!bl_lvl && brightness)
-		bl_lvl = 1;
+	if (brightness)
+		bl_lvl = max(bl_lvl, 1);
 
 	if (!c_conn->allow_bl_update) {
 		c_conn->unset_bl_level = bl_lvl;
 		return 0;
+	}
+
+	mutex_lock(&c_conn->lock);
+	if (bl_lvl > display->panel->bl_config.hbm_transition_point &&
+	    c_conn->last_panel_power_mode != SDE_MODE_DPMS_ON) {
+		SDE_ERROR(
+			"Cannot enable hbm when power mode is %d, bl_lvl=%d, hbm_transition_point=%d\n",
+			c_conn->last_panel_power_mode, bl_lvl,
+			display->panel->bl_config.hbm_transition_point);
+		rc = -EPERM;
+		goto error;
 	}
 
 	sde_vm_lock(sde_kms);
@@ -185,11 +193,15 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 			msm_mode_object_event_notify(&c_conn->base.base,
 				c_conn->base.dev, &event, (u8 *)&brightness);
 		}
+		prev_hbm_state = display->panel->bl_config.is_hbm_on;
 		rc = c_conn->ops.set_backlight(&c_conn->base,
 				c_conn->display, bl_lvl);
 
 		if (brightness_changed)
 			sysfs_notify(&c_conn->bl_device->dev.kobj, "brightness", NULL);
+
+		if (prev_hbm_state != display->panel->bl_config.is_hbm_on)
+			pwr_state_changed(c_conn);
 
 		if (!rc)
 			sde_dimming_bl_notify(c_conn, &display->panel->bl_config);
@@ -198,7 +210,8 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 
 done:
 	sde_vm_unlock(sde_kms);
-
+error:
+	mutex_unlock(&c_conn->lock);
 	return rc;
 }
 
@@ -226,70 +239,7 @@ static int sde_backlight_cooling_cb(struct notifier_block *nb,
 	return 0;
 }
 
-static ssize_t hbm_store(struct device *device, struct device_attribute *attr, const char *buf,
-			 size_t count)
-{
-	int rc;
-	bool cmd;
-
-	struct drm_connector *conn = dev_get_drvdata(device);
-	struct sde_connector *sde_conn = to_sde_connector(conn);
-	struct dsi_display *dsi_display = (struct dsi_display *)sde_conn->display;
-
-	rc = kstrtobool(buf, &cmd);
-	if (rc) {
-		SDE_ERROR("kstrtobool failed, rc = %d\n", rc);
-		return -EINVAL;
-	}
-	if (sde_conn->ops.set_hbm == NULL) {
-		SDE_ERROR("set_hbm operation is not supported");
-		return -EOPNOTSUPP;
-	}
-
-	mutex_lock(&sde_conn->lock);
-	if (cmd == sde_conn->hbm_enabled)
-		goto out;
-
-	if (cmd && sde_conn->last_panel_power_mode != SDE_MODE_DPMS_ON) {
-		SDE_ERROR("Cannot enable hbm when power mode is %d",
-			  sde_conn->last_panel_power_mode);
-		rc = -EPERM;
-		goto out;
-	}
-
-	rc = sde_conn->ops.set_hbm(conn, cmd, dsi_display);
-	if (rc) {
-		SDE_ERROR("set HBM failed, rc = %d\n", rc);
-		goto out;
-	}
-	sde_conn->hbm_enabled = cmd;
-
-	pwr_state_changed(sde_conn);
-	SDE_DEBUG("HBM: %s\n", cmd ? "ENABLED" : "DISABLED");
-
-out:
-	mutex_unlock(&sde_conn->lock);
-	return rc ? rc : count;
-}
-
-static ssize_t hbm_show(struct device *device, struct device_attribute *attr, char *buf)
-{
-	struct drm_connector *conn;
-	struct sde_connector *sde_conn;
-	bool hbm_enabled;
-
-	conn = dev_get_drvdata(device);
-	sde_conn = to_sde_connector(conn);
-
-	mutex_lock(&sde_conn->lock);
-	hbm_enabled = sde_conn->hbm_enabled;
-	mutex_unlock(&sde_conn->lock);
-	SDE_DEBUG("HBM: %s\n", hbm_enabled ? "ENABLED" : "DISABLED");
-	return scnprintf(buf, PAGE_SIZE, "%d", hbm_enabled);
-}
-static DEVICE_ATTR_RW(hbm);
-
-static struct attribute *bl_dev_attrs[] = { &dev_attr_hbm.attr, NULL };
+static struct attribute *bl_dev_attrs[] = { NULL };
 
 static const struct attribute_group bl_attr_group = {
 	.attrs = bl_dev_attrs,
@@ -328,7 +278,7 @@ static int sde_backlight_setup(struct sde_connector *c_conn,
 	props.type = BACKLIGHT_RAW;
 	props.power = FB_BLANK_UNBLANK;
 	props.max_brightness = bl_config->brightness_max_level;
-	props.brightness = bl_config->brightness_max_level;
+	props.brightness = bl_config->brightness_default_level;
 	snprintf(bl_node_name, BL_NODE_NAME_SIZE, "panel%u-backlight",
 							display_count);
 	c_conn->bl_device = backlight_device_register(bl_node_name, dev->dev, c_conn,
@@ -719,7 +669,7 @@ void sde_connector_schedule_status_work(struct drm_connector *connector,
 static int _sde_connector_update_power_locked(struct sde_connector *c_conn)
 {
 	struct drm_connector *connector;
-	void *display;
+	struct dsi_display *display;
 	int (*set_power)(struct drm_connector *conn, int status, void *disp);
 	int mode, rc = 0;
 
@@ -755,10 +705,9 @@ static int _sde_connector_update_power_locked(struct sde_connector *c_conn)
 		display = c_conn->display;
 		set_power = c_conn->ops.set_power;
 
-		if (c_conn->hbm_enabled && mode != SDE_MODE_DPMS_ON) {
+		if (display->panel->bl_config.is_hbm_on && mode != SDE_MODE_DPMS_ON) {
 			SDE_INFO("turn off the hbm before the power state is changed");
-			c_conn->ops.set_hbm(connector, false, display);
-			c_conn->hbm_enabled = false;
+			c_conn->ops.set_hbm(connector, -1, display);
 		}
 
 		mutex_unlock(&c_conn->lock);
@@ -3186,9 +3135,9 @@ static int _sde_connector_install_properties(struct drm_device *dev,
 				CONNECTOR_PROP_DIMMING_BL_LUT);
 			msm_property_install_range(&c_conn->property_info, "dimming_dyn_ctrl",
 					0x0, 0, ~0, 0, CONNECTOR_PROP_DIMMING_CTRL);
-			msm_property_install_range(&c_conn->property_info, "dimming_min_bl",
-					0x0, 0, dsi_display->panel->bl_config.brightness_max_level, 0,
-					CONNECTOR_PROP_DIMMING_MIN_BL);
+			msm_property_install_range(&c_conn->property_info, "dimming_min_bl", 0x0, 0,
+						   dsi_display->panel->bl_config.dimming_min_bl, 0,
+						   CONNECTOR_PROP_DIMMING_MIN_BL);
 		}
 
 		if (dsi_display && dsi_display->panel &&
@@ -3346,14 +3295,16 @@ static ssize_t panel_power_state_show(struct device *device,
 {
 	struct drm_connector *conn;
 	struct sde_connector *sde_conn;
+	struct dsi_display *display;
 	const char *statestr;
 
 	conn = dev_get_drvdata(device);
 	sde_conn = to_sde_connector(conn);
+	display = (struct dsi_display *)sde_conn->display;
 
 	switch (sde_conn->last_panel_power_mode) {
 	case SDE_MODE_DPMS_ON:
-		if (sde_conn->hbm_enabled)
+		if (display->panel->bl_config.is_hbm_on)
 			statestr = "HBM@60Hz";
 		else
 			statestr = "ON@60Hz";
