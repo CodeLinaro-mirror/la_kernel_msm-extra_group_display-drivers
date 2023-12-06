@@ -151,6 +151,10 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 	if (brightness > c_conn->thermal_max_brightness)
 		brightness = c_conn->thermal_max_brightness;
 
+	// TODO(b/300325257): Remove this once we finish HBM multiple level support
+	// HBM brightness request will be ignored and treated as NBM max level
+	brightness = min(brightness, 0xff);
+
 	brightness_changed = !(display->panel->bl_config.brightness == brightness);
 
 	display->panel->bl_config.brightness = brightness;
