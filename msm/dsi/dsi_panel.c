@@ -3877,16 +3877,19 @@ void dsi_panel_put(struct dsi_panel *panel)
 	/* free resources allocated for ESD check */
 	dsi_panel_esd_config_deinit(&panel->esd_config);
 
+	kfree(panel->avr_caps.avr_step_fps_list);
+	kfree(panel->bl_config.bl_step_list);
+	kfree(panel);
+}
+
+void dsi_panel_shutdown(struct dsi_panel *panel)
+{
 	/* Pull EN and RST pin low while system is powering off */
 	if (gpio_is_valid(panel->reset_config.disp_en_gpio) &&
 	    gpio_is_valid(panel->reset_config.reset_gpio)) {
 		gpio_set_value(panel->reset_config.reset_gpio, 0);
 		gpio_set_value(panel->reset_config.disp_en_gpio, 0);
 	}
-
-	kfree(panel->avr_caps.avr_step_fps_list);
-	kfree(panel->bl_config.bl_step_list);
-	kfree(panel);
 }
 
 int dsi_panel_drv_init(struct dsi_panel *panel,
