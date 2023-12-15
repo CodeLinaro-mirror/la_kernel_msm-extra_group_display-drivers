@@ -6239,7 +6239,7 @@ void dsi_display_dev_shutdown(struct platform_device *pdev)
 {
 	struct dsi_display *display = platform_get_drvdata(pdev);
 
-	(void)_dsi_display_dev_deinit(display);
+	dsi_panel_shutdown(display->panel);
 }
 
 int dsi_display_get_num_of_displays(void)
