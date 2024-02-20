@@ -83,6 +83,7 @@ def define_target_variant_modules(target, variant, registry, modules, config_opt
         ddk_submodule(
             name = rule_name,
             srcs = module_srcs,
+            hdrs = ["//private/google-modules/nanohub:include_nanohub_headers"],
             out = "{}.ko".format(module.name),
             deps = headers + _get_kernel_build_module_deps(deps_l, options, formatter),
             local_defines = options.keys(),
