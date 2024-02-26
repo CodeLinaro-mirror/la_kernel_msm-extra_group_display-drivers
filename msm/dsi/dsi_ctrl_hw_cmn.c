@@ -1775,7 +1775,6 @@ void dsi_ctrl_hw_cmn_error_intr_ctrl(struct dsi_ctrl_hw *ctrl, bool en)
 	reg = DSI_R32(ctrl, 0x110);
 	reg &= dsi_total_mask;
 
-	en = false;
 	if (en)
 		reg |= (BIT(24) | BIT(25));
 	else
