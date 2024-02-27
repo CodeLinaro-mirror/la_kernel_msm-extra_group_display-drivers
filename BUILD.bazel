@@ -1,4 +1,4 @@
-load("//build/kernel/kleaf:kernel.bzl", "ddk_headers")
+load("//build/kernel/kleaf:kernel.bzl", "ddk_headers", "ddk_uapi_headers")
 
 package(
         default_visibility = [
@@ -21,14 +21,33 @@ ddk_headers(
         includes = ["include"]
 )
 
+filegroup(
+    name = "display_uapi_headers",
+    srcs = glob([
+        "include/uapi/display/drm/*.h",
+        "include/uapi/display/hdcp/*.h",
+        "include/uapi/display/media/*.h",
+    ]),
+)
+
 ddk_headers(
         name = "uapi_headers",
-        hdrs = glob([
-                "include/uapi/display/drm/*.h",
-                "include/uapi/display/hdcp/*.h",
-                "include/uapi/display/media/*.h",
-        ]),
+        hdrs = [
+            ":display_uapi_headers",
+        ],
         includes = ["include/uapi/display"]
+)
+
+ddk_uapi_headers(
+    name = "msm_display_uapi_headers",
+    kernel_build = "//private/google-modules/soc/msm:msm_kernel_build",
+    out = "msm-display-uapi-headers.tar.gz",
+    srcs = [
+        ":display_uapi_headers",
+    ],
+    visibility = [
+        "//private/devices/google:__subpackages__",
+    ],
 )
 
 ddk_headers(
