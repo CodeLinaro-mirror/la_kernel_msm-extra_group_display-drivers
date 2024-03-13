@@ -1351,8 +1351,7 @@ static int _sde_crtc_check_planes_within_crtc_roi(struct drm_crtc *crtc,
 	return 0;
 }
 
-static int _sde_crtc_check_rois(struct drm_crtc *crtc,
-		struct drm_crtc_state *state)
+static noinline int _sde_crtc_check_rois(struct drm_crtc *crtc, struct drm_crtc_state *state)
 {
 	struct sde_crtc *sde_crtc;
 	struct sde_crtc_state *sde_crtc_state;

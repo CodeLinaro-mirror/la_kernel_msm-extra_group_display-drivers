@@ -263,6 +263,7 @@ struct dsi_panel {
 
 	bool is_twm_en;
 	bool skip_panel_off;
+	bool skip_panel_on_from_off;
 	bool panel_initialized;
 	bool te_using_watchdog_timer;
 	struct dsi_qsync_capabilities qsync_caps;
