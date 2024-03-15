@@ -1899,6 +1899,7 @@ const char *cmd_set_prop_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-qsync-off-commands",
 	"qcom,mdss-dsi-hbm-on-command",
 	"qcom,mdss-dsi-hbm-off-command",
+	"qcom,mdss-dsi-crit-on-command",
 };
 
 const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
@@ -1929,6 +1930,7 @@ const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-qsync-off-commands-state",
 	"qcom,mdss-dsi-hbm-on-command-state",
 	"qcom,mdss-dsi-hbm-off-command-state",
+	"qcom,mdss-dsi-crit-on-command-state",
 };
 
 int dsi_panel_get_cmd_pkt_count(const char *data, u32 length, u32 *cnt)
@@ -5010,6 +5012,19 @@ int dsi_panel_enable(struct dsi_panel *panel)
 			rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_VID_ON);
 			if (rc) {
 				DSI_ERR("[%s] failed to send DSI_CMD_SET_VID_ON cmds, rc=%d\n",
+					panel->name, rc);
+				goto error;
+			}
+		}
+	} else {
+		// Ensure critical ddic setting is interactive as a fallback mechanism.
+		// This is necessary if the MCU fails to restore the setting during
+		// display control yield.
+		// (e.g., in the case of a P11 frame buffer end column address issue).
+		if (panel->panel_mode == DSI_OP_CMD_MODE) {
+			rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_CMD_CRIT_ON);
+			if (rc) {
+				DSI_ERR("[%s] failed to send DSI_CMD_SET_CMD_CRIT_ON cmds, rc=%d\n",
 					panel->name, rc);
 				goto error;
 			}
