@@ -9,7 +9,7 @@
 #include <drm/drm_atomic.h>
 
 #include "msm_kms.h"
-#include "nanohub_exports.h"
+#include "mcu_display_exports.h"
 #include "sde_connector.h"
 #include "dsi_drm.h"
 #include "sde_trace.h"
@@ -217,7 +217,7 @@ static void dsi_bridge_pre_enable(struct drm_bridge *bridge)
 
 	c_bridge->display->panel->skip_panel_on_from_off = false;
 	if (skip_panel_on_seq_check_enabled)
-		if (nanohub_query_display_state_no_check() == MCU_DISPLAY_ON) {
+		if (mcu_display_query_display_state_no_check() == MCU_DISPLAY_ON) {
 			DSI_INFO("skip panel on\n");
 			c_bridge->display->panel->skip_panel_on_from_off = true;
 		}

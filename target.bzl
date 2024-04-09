@@ -20,5 +20,5 @@ def define_monaco():
 #       deps = [
 #       "//vendor/qcom/opensource/mm-drivers/hw_fence:%b_msm_hw_fence",
 #       ]
-        deps_l = ["//private/google-modules/nanohub"],
+        deps_l = ["//private/google-modules/display/watch/mcu-offload/mcu_display"],
 )
