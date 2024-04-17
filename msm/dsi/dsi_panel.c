@@ -46,6 +46,22 @@ static u32 interactive_to_aod_brightness(u32 interactive_brightness, struct dsi_
 		       panel->bl_config.bl_step_list[interactive_brightness];
 }
 
+static int dsi_panel_set_backlight_sub(struct dsi_panel *panel, u8 dbv_reg, u32 brightness)
+{
+	int rc = 0;
+	struct mipi_dsi_device *dsi = &panel->mipi_device;
+	u8 payload[2] = { brightness & 0xff, (brightness >> 8) & 0xff };
+
+	if (panel->bl_config.bl_inverted_dbv)
+		swap(payload[0], payload[1]);
+
+	rc = mipi_dsi_dcs_write(dsi, dbv_reg, payload, sizeof(payload));
+	if (rc)
+		DSI_ERR("[%s] failed to set brightness, rc=%d\n, reg=%d", panel->name, rc, dbv_reg);
+
+	return rc;
+}
+
 static void dsi_dce_prepare_pps_header(char *buf, u32 pps_delay_ms)
 {
 	char *bp;
@@ -581,25 +597,20 @@ static int dsi_panel_update_backlight(struct dsi_panel *panel,
 		dsi->mode_flags |= MIPI_DSI_MODE_LPM;
 	}
 
-	if (panel->bl_config.bl_inverted_dbv)
-		bl_lvl = (((bl_lvl & 0xff) << 8) | (bl_lvl >> 8));
-
-	rc = mipi_dsi_dcs_set_display_brightness(dsi, bl_lvl);
+	rc = dsi_panel_set_backlight_sub(panel, panel->bl_config.inter_dbv_reg, bl_lvl);
 	if (rc < 0)
 		DSI_ERR("failed to update dcs backlight:%d\n", bl_lvl);
 
 	if (panel->bl_config.bl_step_list_length) {
 		u32 aod_brightness = interactive_to_aod_brightness(bl_lvl, panel);
-		u8 payload[2] = { aod_brightness & 0xff, (aod_brightness >> 8) & 0xff };
 
-		rc = mipi_dsi_dcs_write(dsi, panel->bl_config.aod_dbv_reg, payload,
-					sizeof(payload));
-
+		rc = dsi_panel_set_backlight_sub(panel, panel->bl_config.aod_dbv_reg,
+						 aod_brightness);
 		if (rc < 0)
 			DSI_ERR("failed to update aod backlight:%d\n", aod_brightness);
 		else
-			DSI_INFO("brightness: inter: %u, aod: %u, length: %u", bl_lvl,
-				 aod_brightness, panel->bl_config.bl_step_list_length);
+			DSI_INFO("brightness: nbm: %u, aod: %u, length: %u", bl_lvl, aod_brightness,
+				 panel->bl_config.bl_step_list_length);
 	}
 
 	if (unlikely(panel->bl_config.lp_mode))
@@ -4599,20 +4610,17 @@ int dsi_panel_set_hbm_locked(struct dsi_panel *panel, int brightness)
 {
 	int rc = 0;
 	bool hbm_on = (brightness != -1);
-	struct mipi_dsi_device *dsi = NULL;
-	u8 payload[2] = { (u32)brightness & 0xff, ((u32)brightness >> 8) & 0xff };
+	u32 hbm_brightness = hbm_on ? brightness : 0;
 
 	if (!panel || (brightness < -1) || (brightness > 0xffff)) {
 		DSI_ERR("invalid params\n");
 		return -EINVAL;
 	}
 
-	dsi = &panel->mipi_device;
-
 	if (!panel->panel_initialized)
 		return 0;
 
-	rc = mipi_dsi_dcs_write(dsi, panel->bl_config.hbm_dbv_reg, payload, sizeof(payload));
+	rc = dsi_panel_set_backlight_sub(panel, panel->bl_config.hbm_dbv_reg, hbm_brightness);
 	if (rc) {
 		DSI_ERR("[%s] failed to set HBM brightness, rc=%d\n", panel->name, rc);
 		return rc;
@@ -4629,6 +4637,7 @@ int dsi_panel_set_hbm_locked(struct dsi_panel *panel, int brightness)
 		return rc;
 	}
 
+	DSI_INFO("brightness: hbm_on: %d, hbm_brightness: %u", hbm_on, hbm_brightness);
 	panel->bl_config.is_hbm_on = hbm_on;
 	return rc;
 }
