@@ -42,7 +42,7 @@
 static u32 interactive_to_aod_brightness(u32 interactive_brightness, struct dsi_panel *panel)
 {
 	return (interactive_brightness >= panel->bl_config.bl_step_list_length) ?
-		       panel->bl_config.hbm_transition_point :
+		       panel->bl_config.bl_step_list[panel->bl_config.bl_step_list_length - 1] :
 		       panel->bl_config.bl_step_list[interactive_brightness];
 }
 
@@ -4610,7 +4610,7 @@ int dsi_panel_set_hbm_locked(struct dsi_panel *panel, int brightness)
 {
 	int rc = 0;
 	bool hbm_on = (brightness != -1);
-	u32 hbm_brightness = hbm_on ? brightness : 0;
+	u32 hbm_brightness = hbm_on ? brightness : panel->bl_config.hbm_bl_min_level;
 
 	if (!panel || (brightness < -1) || (brightness > 0xffff)) {
 		DSI_ERR("invalid params\n");
