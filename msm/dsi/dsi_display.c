@@ -38,6 +38,8 @@
 
 #define SEC_PANEL_NAME_MAX_LEN  256
 
+#define PANEL_MODE_MAX_LEN 5
+
 u8 dbgfs_tx_cmd_buf[SZ_4K];
 static char dsi_display_primary[MAX_CMDLINE_PARAM_LEN];
 static char dsi_display_secondary[MAX_CMDLINE_PARAM_LEN];
@@ -1953,6 +1955,77 @@ error:
 	return rc;
 }
 
+static ssize_t debugfs_alter_panel_power_mode(struct file *file, const char __user *user_buf,
+					      size_t user_len, loff_t *ppos)
+{
+	struct dsi_display *display = file->private_data;
+	char *buf;
+	int rc = 0, mode = 0, len = 0;
+
+	if (!display || !display->drm_conn)
+		return -ENODEV;
+
+	if (*ppos)
+		return 0;
+
+	buf = kzalloc(PANEL_MODE_MAX_LEN, GFP_KERNEL);
+	if (ZERO_OR_NULL_PTR(buf))
+		return -ENOMEM;
+
+	len = min_t(size_t, user_len, PANEL_MODE_MAX_LEN - 1);
+	if (copy_from_user(buf, user_buf, len)) {
+		rc = -EINVAL;
+		goto error;
+	}
+
+	buf[len] = '\0'; /* terminate the string */
+
+	rc = kstrtoint(buf, 10, &mode);
+	if (rc) {
+		rc = -EINVAL;
+		goto error;
+	}
+
+	switch (mode) {
+	case 0: // NBM
+		if (display->panel->bl_config.is_hbm_on)
+			rc = dsi_panel_set_hbm_locked(display->panel, -1);
+		rc |= dsi_display_set_power(display->drm_conn, SDE_MODE_DPMS_ON, display);
+		break;
+	case 1: // LP1, Doze mode
+		if (display->panel->bl_config.is_hbm_on)
+			rc = dsi_panel_set_hbm_locked(display->panel, -1);
+		rc |= dsi_display_set_power(display->drm_conn, SDE_MODE_DPMS_LP1, display);
+		break;
+	case 2: // LP2, Doze_Suspend mode
+		if (display->panel->bl_config.is_hbm_on)
+			rc = dsi_panel_set_hbm_locked(display->panel, -1);
+		rc |= dsi_display_set_power(display->drm_conn, SDE_MODE_DPMS_LP2, display);
+		break;
+	case 3: // HBM
+		if (display->panel->power_mode != SDE_MODE_DPMS_ON)
+			rc = dsi_display_set_power(display->drm_conn, SDE_MODE_DPMS_ON, display);
+		rc |= dsi_panel_set_hbm_locked(display->panel,
+					       display->panel->bl_config.bl_max_level);
+		break;
+	default:
+		DSI_ERR("Invalid mode, mode=%d", mode);
+		rc = -EINVAL;
+		break;
+	}
+
+	if (rc) {
+		DSI_ERR("Change panel power mode failed, rc=%d, mode=%d", rc, mode);
+		goto error;
+	}
+
+	rc = len;
+
+error:
+	kfree(buf);
+	return rc;
+}
+
 static ssize_t debugfs_read_cmd_scheduling_params(struct file *file,
 				 char __user *user_buf,
 				 size_t user_len,
@@ -2029,6 +2102,11 @@ static const struct file_operations dsi_command_scheduling_fops = {
 	.read = debugfs_read_cmd_scheduling_params,
 };
 
+static const struct file_operations alter_panel_power_mode_fops = {
+	.open = simple_open,
+	.write = debugfs_alter_panel_power_mode,
+};
+
 static int dsi_display_debugfs_init(struct dsi_display *display)
 {
 	int rc = 0;
@@ -2095,6 +2173,15 @@ static int dsi_display_debugfs_init(struct dsi_display *display)
 		rc = PTR_ERR(dump_file);
 		DSI_ERR("[%s] debugfs for cmd scheduling file failed, rc=%d\n",
 		       display->name, rc);
+		goto error_remove_dir;
+	}
+
+	dump_file = debugfs_create_file("panel_power_mode", 0200, dir, display,
+					&alter_panel_power_mode_fops);
+	if (IS_ERR_OR_NULL(dump_file)) {
+		rc = PTR_ERR(dump_file);
+		DSI_ERR("[%s] debugfs for panel power mode file failed, rc=%d\n", display->name,
+			rc);
 		goto error_remove_dir;
 	}
 
