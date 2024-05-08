@@ -2207,6 +2207,13 @@ static int dsi_panel_parse_reset_sequence(struct dsi_panel *panel)
 		seq++;
 	}
 
+	rc = utils->read_u32(utils->data, "qcom,mdss-dsi-esd-post-reset-time",
+			     &panel->reset_config.esd_post_reset_time);
+	if (rc) {
+		DSI_WARN("[%s] cannot read qcom,mdss-dsi-esd-post-reset-time\n", panel->name);
+		panel->reset_config.esd_post_reset_time = 0;
+		rc = 0;
+	}
 
 error_free_arr_32:
 	kfree(arr_32);
@@ -5121,6 +5128,16 @@ int dsi_panel_disable(struct dsi_panel *panel)
 					panel->name, rc);
 			rc = 0;
 		}
+	} else if (panel->reset_config.esd_post_reset_time) {
+		/* Toggle reset pin while ESD recovery is underway */
+		rc = dsi_panel_reset(panel);
+
+		/*
+		 * Need to wait longer than normal reset case since the DDIC needs
+		 * more time to re-initialize from Display ON state.
+		 */
+		usleep_range(panel->reset_config.esd_post_reset_time * 1000,
+			     (panel->reset_config.esd_post_reset_time * 1000) + 10);
 	}
 	panel->panel_initialized = false;
 	panel->power_mode = SDE_MODE_DPMS_OFF;

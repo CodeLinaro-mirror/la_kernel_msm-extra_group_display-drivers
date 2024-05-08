@@ -182,6 +182,7 @@ struct dsi_panel_reset_config {
 	int disp_en_gpio;
 	int lcd_mode_sel_gpio;
 	u32 mode_sel_state;
+	u32 esd_post_reset_time;
 };
 
 enum esd_check_status_mode {
