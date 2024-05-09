@@ -39,6 +39,8 @@
 #define RSCC_MODE_THRESHOLD_TIME_US 40
 #define DCS_COMMAND_THRESHOLD_TIME_US 40
 
+#define REACTIVATE_DIMMING_TIME_MS 17
+
 static int dsi_panel_set_backlight_sub(struct dsi_panel *panel, u8 dbv_reg, u32 brightness)
 {
 	int rc = 0;
@@ -500,6 +502,40 @@ error:
 	return rc;
 }
 
+static void reactivate_dimming_work(struct work_struct *work)
+{
+	struct dsi_panel *panel = container_of(
+		work, struct dsi_panel, dimming_off_from_off_to_on.reactivate_dimming_work.work);
+	int rc = 0;
+
+	mutex_lock(&panel->panel_lock);
+	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_DIMMING_ON);
+	mutex_unlock(&panel->panel_lock);
+	if (rc)
+		DSI_ERR("Failed to reactivate dimming!\n");
+	else
+		DSI_INFO("Reactivate dimming.\n");
+}
+
+static void dsi_panel_dimming_off_from_off_to_on_init(struct dsi_panel *panel,
+						      struct dsi_parser_utils *utils)
+{
+	panel->dimming_off_from_off_to_on.enable =
+		utils->read_bool(utils->data, "qcom,panel-dimming-off-from-off-to-on-enable");
+	DSI_INFO("Dimming off from panel off to on: %s\n",
+		 panel->dimming_off_from_off_to_on.enable ? "enable" : "disable");
+	if (!panel->dimming_off_from_off_to_on.enable)
+		return;
+
+	INIT_DELAYED_WORK(&panel->dimming_off_from_off_to_on.reactivate_dimming_work,
+			  reactivate_dimming_work);
+}
+
+static void dsi_panel_dimming_off_from_off_to_on_deinit(struct dsi_panel *panel)
+{
+	cancel_delayed_work_sync(&panel->dimming_off_from_off_to_on.reactivate_dimming_work);
+}
+
 static int dsi_panel_pinctrl_deinit(struct dsi_panel *panel)
 {
 	int rc = 0;
@@ -599,9 +635,17 @@ static int dsi_panel_update_backlight_internal(struct dsi_panel *panel, u32 bl_l
 	return rc;
 }
 
-static inline int dsi_panel_update_backlight(struct dsi_panel *panel, u32 bl_lvl)
+static int dsi_panel_update_backlight(struct dsi_panel *panel, u32 bl_lvl)
 {
-	return dsi_panel_update_backlight_internal(panel, bl_lvl, panel->bl_config.inter_dbv_reg);
+	int rc = 0;
+
+	rc = dsi_panel_update_backlight_internal(panel, bl_lvl, panel->bl_config.inter_dbv_reg);
+	if (panel->dimming_off_from_off_to_on.reactivate_dimming && bl_lvl) {
+		panel->dimming_off_from_off_to_on.reactivate_dimming = false;
+		schedule_delayed_work(&panel->dimming_off_from_off_to_on.reactivate_dimming_work,
+				      msecs_to_jiffies(REACTIVATE_DIMMING_TIME_MS));
+	}
+	return rc;
 }
 
 static inline int dsi_panel_update_doze_backlight(struct dsi_panel *panel, u32 bl_lvl)
@@ -1915,6 +1959,8 @@ const char *cmd_set_prop_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-qsync-off-commands",
 	"qcom,mdss-dsi-hbm-on-command",
 	"qcom,mdss-dsi-hbm-off-command",
+	"qcom,mdss-dsi-dimming-on-command",
+	"qcom,mdss-dsi-dimming-off-command",
 };
 
 const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
@@ -1945,6 +1991,8 @@ const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-qsync-off-commands-state",
 	"qcom,mdss-dsi-hbm-on-command-state",
 	"qcom,mdss-dsi-hbm-off-command-state",
+	"qcom,mdss-dsi-dimming-on-command-state",
+	"qcom,mdss-dsi-dimming-off-command-state",
 };
 
 int dsi_panel_get_cmd_pkt_count(const char *data, u32 length, u32 *cnt)
@@ -3857,6 +3905,8 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 		goto error;
 	}
 
+	dsi_panel_dimming_off_from_off_to_on_init(panel, utils);
+
 	panel->power_mode = SDE_MODE_DPMS_OFF;
 	drm_panel_init(&panel->drm_panel, &panel->mipi_device.dev,
 			NULL, DRM_MODE_CONNECTOR_DSI);
@@ -3878,6 +3928,8 @@ void dsi_panel_put(struct dsi_panel *panel)
 
 	/* free resources allocated for ESD check */
 	dsi_panel_esd_config_deinit(&panel->esd_config);
+
+	dsi_panel_dimming_off_from_off_to_on_deinit(panel);
 
 	kfree(panel->avr_caps.avr_step_fps_list);
 	kfree(panel);
@@ -5040,6 +5092,17 @@ int dsi_panel_post_enable(struct dsi_panel *panel)
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_POST_ON cmds, rc=%d\n",
 		       panel->name, rc);
 		goto error;
+	}
+
+	if (!panel->skip_panel_on_from_off && panel->dimming_off_from_off_to_on.enable) {
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_DIMMING_OFF);
+		if (rc) {
+			DSI_ERR("[%s] failed to send DSI_CMD_SET_DIMMING_OFF cmds, rc=%d\n",
+				panel->name, rc);
+			goto error;
+		} else {
+			panel->dimming_off_from_off_to_on.reactivate_dimming = true;
+		}
 	}
 
 error:
