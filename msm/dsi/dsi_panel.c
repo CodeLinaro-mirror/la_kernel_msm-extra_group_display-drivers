@@ -39,13 +39,6 @@
 #define RSCC_MODE_THRESHOLD_TIME_US 40
 #define DCS_COMMAND_THRESHOLD_TIME_US 40
 
-static u32 interactive_to_aod_brightness(u32 interactive_brightness, struct dsi_panel *panel)
-{
-	return (interactive_brightness >= panel->bl_config.bl_step_list_length) ?
-		       panel->bl_config.bl_step_list[panel->bl_config.bl_step_list_length - 1] :
-		       panel->bl_config.bl_step_list[interactive_brightness];
-}
-
 static int dsi_panel_set_backlight_sub(struct dsi_panel *panel, u8 dbv_reg, u32 brightness)
 {
 	int rc = 0;
@@ -57,7 +50,7 @@ static int dsi_panel_set_backlight_sub(struct dsi_panel *panel, u8 dbv_reg, u32 
 
 	rc = mipi_dsi_dcs_write(dsi, dbv_reg, payload, sizeof(payload));
 	if (rc)
-		DSI_ERR("[%s] failed to set brightness, rc=%d\n, reg=%d", panel->name, rc, dbv_reg);
+		DSI_ERR("[%s] failed to set brightness, rc=%d, reg=%d\n", panel->name, rc, dbv_reg);
 
 	return rc;
 }
@@ -579,8 +572,7 @@ static int dsi_panel_wled_register(struct dsi_panel *panel,
 	return 0;
 }
 
-static int dsi_panel_update_backlight(struct dsi_panel *panel,
-	u32 bl_lvl)
+static int dsi_panel_update_backlight_internal(struct dsi_panel *panel, u32 bl_lvl, u8 dbv_reg)
 {
 	int rc = 0;
 	unsigned long mode_flags = 0;
@@ -597,26 +589,24 @@ static int dsi_panel_update_backlight(struct dsi_panel *panel,
 		dsi->mode_flags |= MIPI_DSI_MODE_LPM;
 	}
 
-	rc = dsi_panel_set_backlight_sub(panel, panel->bl_config.inter_dbv_reg, bl_lvl);
+	rc = dsi_panel_set_backlight_sub(panel, dbv_reg, bl_lvl);
 	if (rc < 0)
-		DSI_ERR("failed to update dcs backlight:%d\n", bl_lvl);
-
-	if (panel->bl_config.bl_step_list_length) {
-		u32 aod_brightness = interactive_to_aod_brightness(bl_lvl, panel);
-
-		rc = dsi_panel_set_backlight_sub(panel, panel->bl_config.aod_dbv_reg,
-						 aod_brightness);
-		if (rc < 0)
-			DSI_ERR("failed to update aod backlight:%d\n", aod_brightness);
-		else
-			DSI_INFO("brightness: nbm: %u, aod: %u, length: %u", bl_lvl, aod_brightness,
-				 panel->bl_config.bl_step_list_length);
-	}
+		DSI_ERR("failed to update dcs backlight on 0x%02X value: %d\n", dbv_reg, bl_lvl);
 
 	if (unlikely(panel->bl_config.lp_mode))
 		dsi->mode_flags = mode_flags;
 
 	return rc;
+}
+
+static inline int dsi_panel_update_backlight(struct dsi_panel *panel, u32 bl_lvl)
+{
+	return dsi_panel_update_backlight_internal(panel, bl_lvl, panel->bl_config.inter_dbv_reg);
+}
+
+static inline int dsi_panel_update_doze_backlight(struct dsi_panel *panel, u32 bl_lvl)
+{
+	return dsi_panel_update_backlight_internal(panel, bl_lvl, panel->bl_config.aod_dbv_reg);
 }
 
 static int dsi_panel_update_pwm_backlight(struct dsi_panel *panel,
@@ -696,6 +686,21 @@ int dsi_panel_set_backlight_locked(struct dsi_panel *panel, u32 bl_lvl)
 		rc = -ENOTSUPP;
 	}
 
+	return rc;
+}
+
+int dsi_panel_set_doze_backlight_locked(struct dsi_panel *panel, u32 bl_lvl)
+{
+	int rc = 0;
+	struct dsi_backlight_config *bl = &panel->bl_config;
+
+	if (panel->host_config.ext_bridge_mode)
+		return 0;
+
+	if (bl->type != DSI_BACKLIGHT_DCS)
+		return -EOPNOTSUPP;
+
+	rc = dsi_panel_update_doze_backlight(panel, bl_lvl);
 	return rc;
 }
 
@@ -2534,16 +2539,7 @@ error:
 static int dsi_panel_parse_bl_list(struct dsi_panel *panel)
 {
 	struct dsi_parser_utils *utils = &panel->utils;
-	int val, rc = 0, interactive_reg = 0, aod_reg = 0, hbm_reg = 0;
-	u32 *bl_step_list;
-
-	panel->bl_config.bl_step_list_length = 0;
-
-	val = utils->count_u32_elems(utils->data, "qcom,dsi-bl-step-list");
-	if (val <= 0) {
-		DSI_INFO("[%s] optional bl step list not defined, val:%d\n", panel->name, val);
-		return rc;
-	}
+	int rc = 0, interactive_reg = 0, aod_reg = 0, hbm_reg = 0;
 
 	rc = utils->read_u32(utils->data, "qcom,dsi-bl-inter-dbv-reg", &interactive_reg);
 
@@ -2572,18 +2568,6 @@ static int dsi_panel_parse_bl_list(struct dsi_panel *panel)
 	}
 	panel->bl_config.hbm_dbv_reg = hbm_reg;
 
-	bl_step_list = kcalloc(val, sizeof(u32), GFP_KERNEL);
-	if (!bl_step_list)
-		return -ENOMEM;
-
-	rc = utils->read_u32_array(utils->data, "qcom,dsi-bl-step-list", bl_step_list, val);
-	if (rc) {
-		kfree(bl_step_list);
-		return rc;
-	}
-
-	panel->bl_config.bl_step_list_length = val;
-	panel->bl_config.bl_step_list = bl_step_list;
 	return rc;
 }
 
@@ -3896,7 +3880,6 @@ void dsi_panel_put(struct dsi_panel *panel)
 	dsi_panel_esd_config_deinit(&panel->esd_config);
 
 	kfree(panel->avr_caps.avr_step_fps_list);
-	kfree(panel->bl_config.bl_step_list);
 	kfree(panel);
 }
 

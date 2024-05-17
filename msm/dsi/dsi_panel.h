@@ -133,6 +133,7 @@ struct dsi_backlight_config {
 	/* current brightness value */
 	u32 brightness;
 	u32 bl_level;
+	u32 doze_bl_level;
 	u32 bl_scale;
 	u32 bl_scale_sv;
 	bool bl_inverted_dbv;
@@ -156,8 +157,6 @@ struct dsi_backlight_config {
 	bool lp_mode;
 
 	/* AoD brightness params */
-	u32 *bl_step_list;
-	u32 bl_step_list_length;
 	u16 aod_dbv_reg;
 	u16 inter_dbv_reg;
 
@@ -379,6 +378,8 @@ int dsi_panel_unprepare(struct dsi_panel *panel);
 int dsi_panel_post_unprepare(struct dsi_panel *panel);
 
 int dsi_panel_set_backlight_locked(struct dsi_panel *panel, u32 bl_lvl);
+
+int dsi_panel_set_doze_backlight_locked(struct dsi_panel *panel, u32 bl_lvl);
 
 int dsi_panel_update_pps(struct dsi_panel *panel);
 

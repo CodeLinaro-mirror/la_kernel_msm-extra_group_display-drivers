@@ -220,25 +220,10 @@ void dsi_rect_intersect(const struct dsi_rect *r1,
 	}
 }
 
-int dsi_display_set_backlight(struct drm_connector *connector,
-		void *display, u32 bl_lvl)
+static u64 scale_backlight_locked(struct dsi_panel *panel, u32 bl_lvl)
 {
-	struct dsi_display *dsi_display = display;
-	struct dsi_panel *panel;
 	u32 bl_scale, bl_scale_sv;
 	u64 bl_temp;
-	int rc = 0;
-
-	if (dsi_display == NULL || dsi_display->panel == NULL)
-		return -EINVAL;
-
-	panel = dsi_display->panel;
-
-	mutex_lock(&panel->panel_lock);
-	if (!dsi_panel_initialized(panel)) {
-		rc = -EINVAL;
-		goto error;
-	}
 
 	/* scale backlight */
 	bl_scale = panel->bl_config.bl_scale;
@@ -264,6 +249,29 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 	DSI_DEBUG("bl_scale = %u, bl_scale_sv = %u, bl_lvl = %u\n",
 		bl_scale, bl_scale_sv, (u32)bl_temp);
 
+	return bl_temp;
+}
+
+int dsi_display_set_backlight(struct drm_connector *connector, void *display, u32 bl_lvl,
+			      u32 doze_bl_lvl)
+{
+	struct dsi_display *dsi_display = display;
+	struct dsi_panel *panel;
+	u64 bl_temp, doze_bl_temp;
+	int rc = 0;
+
+	if (dsi_display == NULL || dsi_display->panel == NULL)
+		return -EINVAL;
+
+	panel = dsi_display->panel;
+
+	mutex_lock(&panel->panel_lock);
+	if (!dsi_panel_initialized(panel)) {
+		rc = -EINVAL;
+		goto error;
+	}
+
+	bl_temp = scale_backlight_locked(panel, bl_lvl);
 	if (bl_temp > panel->bl_config.hbm_transition_point) {
 		bl_temp -= (panel->bl_config.hbm_transition_point + 1);
 		bl_temp += panel->bl_config.hbm_bl_min_level;
@@ -281,7 +289,16 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 		goto error;
 	}
 
+	doze_bl_temp = scale_backlight_locked(panel, doze_bl_lvl);
+	rc = dsi_panel_set_doze_backlight_locked(panel, doze_bl_temp);
+	if (rc) {
+		DSI_ERR("unable to set doze backlight");
+		goto error;
+	}
+
+	DSI_INFO("brightness: nbm: %u, aod: %u", bl_lvl, doze_bl_lvl);
 	panel->bl_config.bl_level = bl_lvl;
+	panel->bl_config.doze_bl_level = doze_bl_lvl;
 
 error:
 	mutex_unlock(&panel->panel_lock);

@@ -180,10 +180,11 @@ struct sde_connector_ops {
 	 * set_backlight - set backlight level
 	 * @connector: Pointer to drm connector structure
 	 * @display: Pointer to private display structure
-	 * @bl_lvel: Backlight level
+	 * @bl_lvl: Backlight level
+	 * @doze_bl_lvl: Doze backlight level
 	 */
-	int (*set_backlight)(struct drm_connector *connector,
-			void *display, u32 bl_lvl);
+	int (*set_backlight)(struct drm_connector *connector, void *display, u32 bl_lvl,
+			     u32 doze_bl_lvl);
 
 	/**
 	 * set_colorspace - set colorspace for connector
@@ -629,6 +630,7 @@ struct sde_connector {
 	u32 bl_scale;
 	u32 bl_scale_sv;
 	u32 unset_bl_level;
+	u32 unset_doze_bl_level;
 	bool allow_bl_update;
 	bool dimming_bl_notify_enabled;
 
