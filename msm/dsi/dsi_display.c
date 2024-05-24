@@ -10,6 +10,7 @@
 #include <linux/err.h>
 #include <linux/version.h>
 
+#include "mcu_display_exports.h"
 #include "msm_drv.h"
 #include "sde_connector.h"
 #include "msm_mmu.h"
@@ -1373,6 +1374,12 @@ int dsi_display_set_power(struct drm_connector *connector,
 		return -EINVAL;
 	}
 
+	if (display->panel->power_mode == SDE_MODE_DPMS_LP2) {
+		// Must call mcu_display_query_display_state_no_check()
+		// after AP takes display control (exiting LP2).
+		// This ensures skip panel on function as expected.
+		mcu_display_query_display_state_no_check();
+	}
 	switch (power_mode) {
 	case SDE_MODE_DPMS_LP1:
 		if (display->panel->power_mode == SDE_MODE_DPMS_LP2) {
@@ -8382,6 +8389,7 @@ int dsi_display_prepare(struct dsi_display *display)
 {
 	int rc = 0;
 	struct dsi_display_mode *mode;
+	bool skip_panel_on_seq_check_enabled = false;
 
 	if (!display) {
 		DSI_ERR("Invalid params\n");
@@ -8391,6 +8399,16 @@ int dsi_display_prepare(struct dsi_display *display)
 	if (!display->panel->cur_mode) {
 		DSI_ERR("no valid mode set for the display\n");
 		return -EINVAL;
+	}
+
+	if (!atomic_read(&display->panel->esd_recovery_pending))
+		skip_panel_on_seq_check_enabled = true;
+	display->panel->skip_panel_on_from_off = false;
+	if (skip_panel_on_seq_check_enabled) {
+		if (mcu_display_query_display_state_no_check() == MCU_DISPLAY_ON) {
+			DSI_INFO("skip panel on\n");
+			display->panel->skip_panel_on_from_off = true;
+		}
 	}
 
 	SDE_EVT32(SDE_EVTLOG_FUNC_ENTRY);

@@ -9,7 +9,6 @@
 #include <drm/drm_atomic.h>
 
 #include "msm_kms.h"
-#include "mcu_display_exports.h"
 #include "sde_connector.h"
 #include "dsi_drm.h"
 #include "sde_trace.h"
@@ -181,7 +180,6 @@ static int dsi_bridge_attach(struct drm_bridge *bridge,
 static void dsi_bridge_pre_enable(struct drm_bridge *bridge)
 {
 	int rc = 0;
-	bool skip_panel_on_seq_check_enabled = false;
 	struct dsi_bridge *c_bridge = to_dsi_bridge(bridge);
 
 	if (!bridge) {
@@ -193,9 +191,6 @@ static void dsi_bridge_pre_enable(struct drm_bridge *bridge)
 		DSI_ERR("Incorrect bridge details\n");
 		return;
 	}
-
-	if (!atomic_read(&c_bridge->display->panel->esd_recovery_pending))
-		skip_panel_on_seq_check_enabled = true;
 
 	atomic_set(&c_bridge->display->panel->esd_recovery_pending, 0);
 
@@ -214,13 +209,6 @@ static void dsi_bridge_pre_enable(struct drm_bridge *bridge)
 		DSI_DEBUG("[%d] seamless pre-enable\n", c_bridge->id);
 		return;
 	}
-
-	c_bridge->display->panel->skip_panel_on_from_off = false;
-	if (skip_panel_on_seq_check_enabled)
-		if (mcu_display_query_display_state_no_check() == MCU_DISPLAY_ON) {
-			DSI_INFO("skip panel on\n");
-			c_bridge->display->panel->skip_panel_on_from_off = true;
-		}
 
 	SDE_ATRACE_BEGIN("dsi_display_prepare");
 	rc = dsi_display_prepare(c_bridge->display);
