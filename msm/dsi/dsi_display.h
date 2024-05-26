@@ -304,6 +304,11 @@ struct dsi_display {
 	struct dsi_panel_cmd_set cmd_set;
 
 	bool enabled;
+
+	struct workqueue_struct *defer_set_backlight_wq;
+	struct delayed_work defer_set_backlight_work;
+	u32 deferred_bl_level;
+	u32 deferred_doze_bl_level;
 };
 
 int dsi_display_dev_probe(struct platform_device *pdev);
