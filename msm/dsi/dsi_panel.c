@@ -129,32 +129,18 @@ static int dsi_panel_vreg_put(struct dsi_panel *panel)
 	return rc;
 }
 
-static void dsi_panel_smooth_aod_br_req_ms_get(struct dsi_panel *panel,
-					       struct dsi_parser_utils *utils)
+static void dsi_panel_parse_smooth_br_info(struct dsi_panel *panel, struct dsi_parser_utils *utils)
 {
 	int rc = 0;
 	u32 val;
 
-	rc = utils->read_u32(utils->data, "qcom,mdss-dsi-bl-aod-br-req-ms", &val);
+	rc = utils->read_u32(utils->data, "qcom,mdss-dsi-mode-transition-time", &val);
 	if (!rc)
-		panel->smooth_aod_br.req_jiffies = msecs_to_jiffies(val);
+		panel->smooth_br.mode_transition_req_time = msecs_to_jiffies(val);
 	else
-		val = 0;
-	DSI_INFO("[%s] smooth_aod_br.req_ms = %d\n", panel->name, val);
-}
+		panel->smooth_br.mode_transition_req_time = 0;
 
-u64 dsi_panel_get_backlight_delay_jiffies(struct dsi_panel *panel)
-{
-	u64 req_jiffies = panel->smooth_aod_br.req_jiffies;
-
-	if (req_jiffies) {
-		u64 elapsed_jiffies = jiffies - panel->smooth_aod_br.aod_transition_jiffies;
-
-		if (elapsed_jiffies < req_jiffies)
-			return (req_jiffies - elapsed_jiffies);
-	}
-
-	return 0;
+	DSI_INFO("[%s] mode_transition_req_time = %d ms\n", panel->name, val);
 }
 
 static int dsi_panel_gpio_request(struct dsi_panel *panel)
@@ -3936,7 +3922,7 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 
 	dsi_panel_dimming_off_from_off_to_on_init(panel, utils);
 
-	dsi_panel_smooth_aod_br_req_ms_get(panel, utils);
+	dsi_panel_parse_smooth_br_info(panel, utils);
 
 	panel->power_mode = SDE_MODE_DPMS_OFF;
 	drm_panel_init(&panel->drm_panel, &panel->mipi_device.dev,
@@ -4650,10 +4636,7 @@ int dsi_panel_set_lp1(struct dsi_panel *panel)
 			"ibb", REGULATOR_MODE_IDLE);
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_LP1);
 	if (rc)
-		DSI_ERR("[%s] failed to send DSI_CMD_SET_LP1 cmd, rc=%d\n",
-		       panel->name, rc);
-	// TODO(b/343766963): pending the fix (b/342270143) deferring brightness after lp1 entry
-	//                    until b/343766963 got clarification
+		DSI_ERR("[%s] failed to send DSI_CMD_SET_LP1 cmd, rc=%d\n", panel->name, rc);
 exit:
 	mutex_unlock(&panel->panel_lock);
 	return rc;
@@ -4712,6 +4695,9 @@ int dsi_panel_set_hbm_locked(struct dsi_panel *panel, int brightness)
 		return rc;
 	}
 
+	if (panel->bl_config.is_hbm_on != hbm_on)
+		panel->smooth_br.last_mode_transition_time = jiffies;
+
 	DSI_INFO("brightness: hbm_on: %d, hbm_brightness: %u", hbm_on, hbm_brightness);
 	panel->bl_config.is_hbm_on = hbm_on;
 	return rc;
@@ -4745,10 +4731,7 @@ int dsi_panel_set_nolp(struct dsi_panel *panel)
 			"ibb", REGULATOR_MODE_NORMAL);
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_NOLP);
 	if (rc)
-		DSI_ERR("[%s] failed to send DSI_CMD_SET_NOLP cmd, rc=%d\n",
-		       panel->name, rc);
-	else if (panel->smooth_aod_br.req_jiffies)
-		panel->smooth_aod_br.aod_transition_jiffies = jiffies;
+		DSI_ERR("[%s] failed to send DSI_CMD_SET_NOLP cmd, rc=%d\n", panel->name, rc);
 exit:
 	mutex_unlock(&panel->panel_lock);
 	return rc;
