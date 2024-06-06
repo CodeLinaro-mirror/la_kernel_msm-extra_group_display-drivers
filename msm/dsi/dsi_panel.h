@@ -231,14 +231,14 @@ struct dsi_panel_dimming_off_from_off_to_on {
 	struct delayed_work reactivate_dimming_work;
 };
 
-struct dsi_panel_smooth_aod_br {
+struct dsi_panel_smooth_br {
 	// Duration (in jiffies) needed for a smooth transition
 	// of brightness levels after entering or exiting AOD mode.
-	u64 req_jiffies;
+	unsigned long mode_transition_req_time;
 
-	// Timestamp (in jiffies) marking the moment when AOD mode
+	// Timestamp (in jiffies) marking the moment when AOD/HBM mode
 	// was either entered or exited.
-	u64 aod_transition_jiffies;
+	unsigned long last_mode_transition_time;
 };
 
 struct dsi_panel {
@@ -310,7 +310,7 @@ struct dsi_panel {
 	struct dsi_panel_ops panel_ops;
 
 	struct dsi_panel_dimming_off_from_off_to_on dimming_off_from_off_to_on;
-	struct dsi_panel_smooth_aod_br smooth_aod_br;
+	struct dsi_panel_smooth_br smooth_br;
 };
 
 static inline bool dsi_panel_ulps_feature_enabled(struct dsi_panel *panel)
@@ -453,6 +453,4 @@ void dsi_panel_destroy_cmd_packets(struct dsi_panel_cmd_set *set);
 void dsi_panel_dealloc_cmd_packets(struct dsi_panel_cmd_set *set);
 
 int dsi_panel_set_hbm_locked(struct dsi_panel *panel, int brightness);
-
-u64 dsi_panel_get_backlight_delay_jiffies(struct dsi_panel *panel);
 #endif /* _DSI_PANEL_H_ */
