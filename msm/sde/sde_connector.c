@@ -132,7 +132,6 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 	int rc = 0;
 	struct sde_kms *sde_kms;
 	int brightness_changed = 0;
-	int prev_hbm_state = 0;
 
 	sde_kms = sde_connector_get_kms(&c_conn->base);
 	if (!sde_kms) {
@@ -177,17 +176,6 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 		return 0;
 	}
 
-	mutex_lock(&c_conn->lock);
-	if (bl_lvl > display->panel->bl_config.hbm_transition_point &&
-	    c_conn->last_panel_power_mode != SDE_MODE_DPMS_ON) {
-		SDE_ERROR(
-			"Cannot enable hbm when power mode is %d, bl_lvl=%d, hbm_transition_point=%d\n",
-			c_conn->last_panel_power_mode, bl_lvl,
-			display->panel->bl_config.hbm_transition_point);
-		rc = -EPERM;
-		goto error;
-	}
-
 	sde_vm_lock(sde_kms);
 
 	if (!sde_vm_owns_hw(sde_kms)) {
@@ -203,14 +191,10 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 			msm_mode_object_event_notify(&c_conn->base.base,
 				c_conn->base.dev, &event, (u8 *)&brightness);
 		}
-		prev_hbm_state = display->panel->bl_config.is_hbm_on;
 		rc = c_conn->ops.set_backlight(&c_conn->base, c_conn->display, bl_lvl, doze_bl_lvl);
 
 		if (brightness_changed)
 			sysfs_notify(&c_conn->bl_device->dev.kobj, "brightness", NULL);
-
-		if (prev_hbm_state != display->panel->bl_config.is_hbm_on)
-			pwr_state_changed(c_conn);
 
 		if (!rc)
 			sde_dimming_bl_notify(c_conn, &display->panel->bl_config);
@@ -221,8 +205,6 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 
 done:
 	sde_vm_unlock(sde_kms);
-error:
-	mutex_unlock(&c_conn->lock);
 	return rc;
 }
 
