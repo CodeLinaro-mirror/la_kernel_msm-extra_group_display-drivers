@@ -309,6 +309,10 @@ struct dsi_display {
 	struct delayed_work defer_set_backlight_work;
 	u32 deferred_bl_level;
 	u32 deferred_doze_bl_level;
+
+	struct delayed_work defer_lp1_backlight_work;
+	u32 deferred_lp1_bl_level;
+	u32 deferred_lp1_doze_bl_level;
 };
 
 int dsi_display_dev_probe(struct platform_device *pdev);

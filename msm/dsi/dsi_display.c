@@ -223,6 +223,13 @@ void dsi_rect_intersect(const struct dsi_rect *r1,
 	}
 }
 
+static inline void pwr_state_changed(struct dsi_display *display)
+{
+	struct sde_connector *c_conn = to_sde_connector(display->drm_conn);
+
+	sysfs_notify(&c_conn->sysfs_dev->kobj, "panel_power_state", NULL);
+}
+
 static u64 scale_backlight_locked(struct dsi_panel *panel, u32 bl_lvl)
 {
 	u32 bl_scale, bl_scale_sv;
@@ -305,18 +312,50 @@ static int _dsi_display_queue_defer_backlight(struct dsi_display *display, u32 b
 	return 0;
 }
 
+static void _defer_lp1_backlight_work(struct work_struct *work)
+{
+	struct dsi_display *display =
+		container_of(work, struct dsi_display, defer_lp1_backlight_work.work);
+	struct dsi_panel *panel = display->panel;
+
+	mutex_lock(&panel->panel_lock);
+	_dsi_display_queue_defer_backlight(display, display->deferred_lp1_bl_level,
+					   display->deferred_lp1_doze_bl_level);
+	mutex_unlock(&panel->panel_lock);
+}
+
+#define LP1_BACKLIGHT_DEFER_TIME msecs_to_jiffies(50)
+static void _dsi_display_defer_lp1_backlight(struct dsi_display *display, u32 bl_lvl,
+					     u32 doze_bl_lvl)
+{
+	display->deferred_lp1_bl_level = bl_lvl;
+	display->deferred_lp1_doze_bl_level = doze_bl_lvl;
+	if (!delayed_work_pending(&display->defer_lp1_backlight_work)) {
+		queue_delayed_work(display->defer_set_backlight_wq,
+				   &display->defer_lp1_backlight_work, LP1_BACKLIGHT_DEFER_TIME);
+	}
+	DSI_INFO("Defer lp1 backlight, bl_lvl=%d, doze_bl_lvl=%d", bl_lvl, doze_bl_lvl);
+}
+
 static int dsi_display_set_backlight_locked(struct dsi_display *display, u32 bl_lvl,
 					    u32 doze_bl_lvl)
 {
 	struct dsi_panel *panel = display->panel;
 	u64 bl_temp, doze_bl_temp;
 	int rc = 0;
+	int prev_hbm_on = panel->bl_config.is_hbm_on;
 
 	if (!dsi_panel_initialized(panel))
 		return -EINVAL;
 
 	bl_temp = scale_backlight_locked(panel, bl_lvl);
 	if (bl_temp > panel->bl_config.hbm_transition_point) {
+		if (panel->power_mode != SDE_MODE_DPMS_ON) {
+			DSI_ERR("Cannot enable hbm when power mode is %d, bl_lvl=%d",
+				panel->power_mode, bl_lvl);
+			return -EINVAL;
+		}
+
 		bl_temp -= (panel->bl_config.hbm_transition_point + 1);
 		bl_temp += panel->bl_config.hbm_bl_min_level;
 
@@ -350,6 +389,9 @@ static int dsi_display_set_backlight_locked(struct dsi_display *display, u32 bl_
 	panel->bl_config.bl_level = bl_lvl;
 	panel->bl_config.doze_bl_level = doze_bl_lvl;
 
+	if (prev_hbm_on != panel->bl_config.is_hbm_on)
+		pwr_state_changed(display);
+
 	return rc;
 }
 
@@ -371,7 +413,12 @@ int dsi_display_set_backlight(struct drm_connector *connector, void *display, u3
 		goto error;
 	}
 
-	rc = _dsi_display_queue_defer_backlight(dsi_display, bl_lvl, doze_bl_lvl);
+	/* The power mode might be set to LP2 due to pm suspend, LP2 checking is needed */
+	if (panel->power_mode == SDE_MODE_DPMS_LP1 || panel->power_mode == SDE_MODE_DPMS_LP2)
+		_dsi_display_defer_lp1_backlight(dsi_display, bl_lvl, doze_bl_lvl);
+	else
+		rc = _dsi_display_queue_defer_backlight(dsi_display, bl_lvl, doze_bl_lvl);
+
 error:
 	mutex_unlock(&panel->panel_lock);
 	return rc;
@@ -1466,6 +1513,11 @@ int dsi_display_set_power(struct drm_connector *connector,
 		 */
 		mcu_display_query_display_state_no_check();
 	}
+
+	/* Flush while LP1 -> LP2 or LP1 -> OFF */
+	if (delayed_work_pending(&display->defer_lp1_backlight_work) &&
+	    power_mode != SDE_MODE_DPMS_ON)
+		flush_delayed_work(&display->defer_lp1_backlight_work);
 
 	/**
 	 * Must flush pending defer_set_backlight_work
@@ -4580,6 +4632,7 @@ static int dsi_display_res_init(struct dsi_display *display)
 		goto error_panel_put;
 	}
 	INIT_DELAYED_WORK(&display->defer_set_backlight_work, _defer_set_backlight_work);
+	INIT_DELAYED_WORK(&display->defer_lp1_backlight_work, _defer_lp1_backlight_work);
 
 	display->panel->te_using_watchdog_timer |= display->sw_te_using_wd;
 
@@ -8957,6 +9010,7 @@ int dsi_display_enable(struct dsi_display *display)
 		}
 
 		display->panel->panel_initialized = true;
+		display->panel->power_mode = SDE_MODE_DPMS_ON;
 		DSI_DEBUG("cont splash enabled, display enable not required\n");
 		dsi_display_panel_id_notification(display);
 
