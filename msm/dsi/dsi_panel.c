@@ -3925,6 +3925,7 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 	dsi_panel_parse_smooth_br_info(panel, utils);
 
 	panel->power_mode = SDE_MODE_DPMS_OFF;
+	panel->actual_power_mode = SDE_MODE_DPMS_OFF;
 	drm_panel_init(&panel->drm_panel, &panel->mipi_device.dev,
 			NULL, DRM_MODE_CONNECTOR_DSI);
 	panel->mipi_device.dev.of_node = of_node;
@@ -5086,6 +5087,7 @@ int dsi_panel_enable(struct dsi_panel *panel)
 	}
 	panel->panel_initialized = true;
 	panel->power_mode = SDE_MODE_DPMS_ON;
+	panel->actual_power_mode = SDE_MODE_DPMS_ON;
 
 error:
 	mutex_unlock(&panel->panel_lock);
@@ -5206,6 +5208,7 @@ int dsi_panel_disable(struct dsi_panel *panel)
 	}
 	panel->panel_initialized = false;
 	panel->power_mode = SDE_MODE_DPMS_OFF;
+	panel->actual_power_mode = SDE_MODE_DPMS_OFF;
 
 	mutex_unlock(&panel->panel_lock);
 	return rc;

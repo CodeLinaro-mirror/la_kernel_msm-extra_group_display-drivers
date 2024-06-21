@@ -1505,15 +1505,6 @@ int dsi_display_set_power(struct drm_connector *connector,
 		usleep_range(defer_ms * 1000, defer_ms * 1000 + 10);
 	}
 
-	if (display->panel->power_mode == SDE_MODE_DPMS_LP2) {
-		/**
-		 * Must call mcu_display_query_display_state_no_check()
-		 * after AP takes display control (exiting LP2).
-		 * This ensures skip panel on function as expected.
-		 */
-		mcu_display_query_display_state_no_check();
-	}
-
 	/* Flush while LP1 -> LP2 or LP1 -> OFF */
 	if (delayed_work_pending(&display->defer_lp1_backlight_work) &&
 	    power_mode != SDE_MODE_DPMS_ON)
@@ -1557,8 +1548,10 @@ int dsi_display_set_power(struct drm_connector *connector,
 	DSI_DEBUG("Power mode transition from %d to %d %s",
 			display->panel->power_mode, power_mode,
 			rc ? "failed" : "successful");
-	if (!rc)
+	if (!rc) {
 		display->panel->power_mode = power_mode;
+		display->panel->actual_power_mode = power_mode;
+	}
 
 	return rc;
 }
@@ -6357,6 +6350,47 @@ static void dsi_display_firmware_display(const struct firmware *fw,
 	DSI_DEBUG("success\n");
 }
 
+#define DELAY_POWER_NOTIFIER_REG_TIME_MS 300
+static void delay_register_power_notifier_work(struct work_struct *work)
+{
+	struct dsi_display *display =
+		container_of(work, struct dsi_display, delay_register_power_notifier_work.work);
+
+	if (mcu_display_register_panel_power_notifier(&display->nb) == -ENODEV &&
+	    display->max_delay_register_power_notifier_retries-- > 0)
+		schedule_delayed_work(&display->delay_register_power_notifier_work,
+				      msecs_to_jiffies(DELAY_POWER_NOTIFIER_REG_TIME_MS));
+}
+
+static int dsi_display_power_notifier(struct notifier_block *nb, unsigned long mode, void *data)
+{
+	struct dsi_display *display = container_of(nb, struct dsi_display, nb);
+
+	mutex_lock(&display->panel->panel_lock);
+	switch (mode) {
+	case MCU_DISPLAY_OFF:
+		display->panel->actual_power_mode = SDE_MODE_DPMS_OFF;
+		break;
+	case MCU_DISPLAY_IDLE:
+		display->panel->actual_power_mode = SDE_MODE_DPMS_LP1;
+		break;
+	case MCU_DISPLAY_ON:
+	case MCU_DISPLAY_HIGH_BRIGHTNESS:
+		display->panel->actual_power_mode = SDE_MODE_DPMS_ON;
+		if (mode == MCU_DISPLAY_ON)
+			display->panel->bl_config.is_hbm_on = false;
+		else
+			display->panel->bl_config.is_hbm_on = true;
+		break;
+	default:
+		break;
+	}
+	mutex_unlock(&display->panel->panel_lock);
+
+	DSI_INFO("Panel power mode: mcu %d -> drm %d", mode, display->panel->actual_power_mode);
+	return 0;
+}
+
 int dsi_display_dev_probe(struct platform_device *pdev)
 {
 	struct dsi_display *display = NULL;
@@ -6434,6 +6468,14 @@ int dsi_display_dev_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, display);
 
+	INIT_DELAYED_WORK(&display->delay_register_power_notifier_work,
+			  delay_register_power_notifier_work);
+	display->max_delay_register_power_notifier_retries = 10;
+	display->nb.notifier_call = dsi_display_power_notifier;
+	if (mcu_display_register_panel_power_notifier(&display->nb) == -ENODEV)
+		schedule_delayed_work(&display->delay_register_power_notifier_work,
+				      msecs_to_jiffies(DELAY_POWER_NOTIFIER_REG_TIME_MS));
+
 	if (!dsi_display_validate_res(display)) {
 		rc = -EPROBE_DEFER;
 		DSI_ERR("resources required for display probe not present: rc=%d\n", rc);
@@ -6483,6 +6525,8 @@ int dsi_display_dev_remove(struct platform_device *pdev)
 	}
 
 	display = platform_get_drvdata(pdev);
+
+	mcu_display_unregister_panel_power_notifier(&display->nb);
 
 	/* decrement ref count */
 	of_node_put(display->panel_node);
@@ -8562,7 +8606,7 @@ int dsi_display_prepare(struct dsi_display *display)
 		skip_panel_on_seq_check_enabled = true;
 	display->panel->skip_panel_on_from_off = false;
 	if (skip_panel_on_seq_check_enabled) {
-		if (mcu_display_query_display_state_no_check() == MCU_DISPLAY_ON) {
+		if (display->panel->actual_power_mode == SDE_MODE_DPMS_ON) {
 			DSI_INFO("skip panel on\n");
 			display->panel->skip_panel_on_from_off = true;
 		}
@@ -9011,6 +9055,7 @@ int dsi_display_enable(struct dsi_display *display)
 
 		display->panel->panel_initialized = true;
 		display->panel->power_mode = SDE_MODE_DPMS_ON;
+		display->panel->actual_power_mode = SDE_MODE_DPMS_ON;
 		DSI_DEBUG("cont splash enabled, display enable not required\n");
 		dsi_display_panel_id_notification(display);
 
@@ -9245,6 +9290,7 @@ int dsi_display_disable(struct dsi_display *display)
 		/* applicable only for trusted vm */
 		display->panel->panel_initialized = false;
 		display->panel->power_mode = SDE_MODE_DPMS_OFF;
+		display->panel->actual_power_mode = SDE_MODE_DPMS_OFF;
 	}
 	mutex_unlock(&display->display_lock);
 	SDE_EVT32(SDE_EVTLOG_FUNC_EXIT);
