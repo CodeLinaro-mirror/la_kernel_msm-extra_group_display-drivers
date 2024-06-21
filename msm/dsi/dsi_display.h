@@ -313,6 +313,10 @@ struct dsi_display {
 	struct delayed_work defer_lp1_backlight_work;
 	u32 deferred_lp1_bl_level;
 	u32 deferred_lp1_doze_bl_level;
+
+	struct notifier_block nb;
+	struct delayed_work delay_register_power_notifier_work;
+	u32 max_delay_register_power_notifier_retries;
 };
 
 int dsi_display_dev_probe(struct platform_device *pdev);

@@ -305,6 +305,9 @@ struct dsi_panel {
 
 	int panel_test_gpio;
 	int power_mode;
+	// Updated by both the microcontroller unit (MCU) and the application processor (AP)
+	// to ensure it reflects the actual power state of the panel
+	int actual_power_mode;
 	enum dsi_panel_physical_type panel_type;
 
 	struct dsi_panel_ops panel_ops;

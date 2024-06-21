@@ -3300,7 +3300,8 @@ static ssize_t panel_power_state_show(struct device *device,
 	sde_conn = to_sde_connector(conn);
 	display = (struct dsi_display *)sde_conn->display;
 
-	switch (sde_conn->last_panel_power_mode) {
+	mutex_lock(&display->panel->panel_lock);
+	switch (display->panel->actual_power_mode) {
 	case SDE_MODE_DPMS_ON:
 		if (display->panel->bl_config.is_hbm_on)
 			statestr = "HBM@60Hz";
@@ -3322,9 +3323,10 @@ static ssize_t panel_power_state_show(struct device *device,
 		break;
 	default:
 		statestr = "Unknown";
-		SDE_ERROR("Invalid display state %d\n", sde_conn->last_panel_power_mode);
+		SDE_ERROR("Invalid display state %d\n", display->panel->actual_power_mode);
 		break;
 	}
+	mutex_unlock(&display->panel->panel_lock);
 
 	return scnprintf(buf, PAGE_SIZE, "%s\n", statestr);
 }
