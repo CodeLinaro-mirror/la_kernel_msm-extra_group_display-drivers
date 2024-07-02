@@ -2726,6 +2726,26 @@ static int dsi_panel_parse_bl_config(struct dsi_panel *panel)
 		panel->bl_config.brightness_max_level = val;
 	}
 
+	rc = utils->read_u32(utils->data, "qcom,mdss-dsi-bl-aod-min-level", &val);
+	if (rc) {
+		rc = 0;
+		panel->bl_config.aod_bl_min_level = panel->bl_config.bl_min_level;
+		DSI_DEBUG("[%s] doze-bl-min-level unspecified, defaulting to %d\n", panel->name,
+			  panel->bl_config.aod_bl_min_level);
+	} else {
+		panel->bl_config.aod_bl_min_level = val;
+	}
+
+	rc = utils->read_u32(utils->data, "qcom,mdss-dsi-bl-aod-max-level", &val);
+	if (rc) {
+		rc = 0;
+		panel->bl_config.aod_bl_max_level = panel->bl_config.bl_max_level;
+		DSI_DEBUG("[%s] aod-bl-max-level unspecified, defaulting to %d\n", panel->name,
+			  panel->bl_config.aod_bl_max_level);
+	} else {
+		panel->bl_config.aod_bl_max_level = val;
+	}
+
 	rc = utils->read_u32(utils->data, "qcom,mdss-dsi-bl-hbm-min-level", &val);
 	if (rc) {
 		rc = 0;

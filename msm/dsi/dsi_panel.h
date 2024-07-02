@@ -159,6 +159,8 @@ struct dsi_backlight_config {
 	/* AoD brightness params */
 	u16 aod_dbv_reg;
 	u16 inter_dbv_reg;
+	u32 aod_bl_min_level;
+	u32 aod_bl_max_level;
 
 	/* HBM params */
 	u16 hbm_dbv_reg;

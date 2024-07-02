@@ -123,11 +123,10 @@ static inline void pwr_state_changed(struct sde_connector *c_conn)
 
 static int sde_backlight_device_update_status(struct backlight_device *bd)
 {
-	uint32_t brightness;
+	int brightness;
 	struct dsi_display *display;
 	struct sde_connector *c_conn = bl_get_data(bd);
-	uint32_t bl_lvl;
-	uint32_t doze_bl_lvl;
+	int bl_lvl;
 	struct drm_event event;
 	int rc = 0;
 	struct sde_kms *sde_kms;
@@ -139,17 +138,7 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 		return -EINVAL;
 	}
 
-	/*
-	 * Note the backlight interface predefined by kernel using int as
-	 * its type, which implies the highest bit is the sign bit and
-	 * cannot be used.
-	 */
-	brightness = (uint32_t)(bd->props.brightness);
-	/* TODO(b/340899871): mask props.brightness to keep the normal
-	 * brightness value inside as before. We should define when the
-	 * brightness value is read and how it is used by other modules
-	 */
-	bd->props.brightness &= 0xFF;
+	brightness = bd->props.brightness;
 
 	if ((bd->props.power != FB_BLANK_UNBLANK) ||
 			(bd->props.state & BL_CORE_FBBLANK) ||
@@ -165,14 +154,15 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 	brightness_changed = !(display->panel->bl_config.brightness == brightness);
 
 	display->panel->bl_config.brightness = brightness;
+	/* map UI brightness into driver backlight level with rounding */
+	bl_lvl = mult_frac(brightness, display->panel->bl_config.bl_max_level,
+			   display->panel->bl_config.brightness_max_level);
 
-	/* We put NBM brightness at lower 16 bits and AOD brightness at higher 16 bits */
-	bl_lvl = brightness & 0xFFFF;
-	doze_bl_lvl = (brightness >> 16) & 0xFFFF;
+	if (brightness)
+		bl_lvl = max(bl_lvl, 1);
 
 	if (!c_conn->allow_bl_update) {
 		c_conn->unset_bl_level = bl_lvl;
-		c_conn->unset_doze_bl_level = doze_bl_lvl;
 		return 0;
 	}
 
@@ -191,7 +181,7 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 			msm_mode_object_event_notify(&c_conn->base.base,
 				c_conn->base.dev, &event, (u8 *)&brightness);
 		}
-		rc = c_conn->ops.set_backlight(&c_conn->base, c_conn->display, bl_lvl, doze_bl_lvl);
+		rc = c_conn->ops.set_backlight(&c_conn->base, c_conn->display, bl_lvl, false);
 
 		if (brightness_changed)
 			sysfs_notify(&c_conn->bl_device->dev.kobj, "brightness", NULL);
@@ -200,7 +190,6 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 			sde_dimming_bl_notify(c_conn, &display->panel->bl_config);
 
 		c_conn->unset_bl_level = 0;
-		c_conn->unset_doze_bl_level = 0;
 	}
 
 done:
@@ -218,6 +207,79 @@ static const struct backlight_ops sde_backlight_device_ops = {
 	.get_brightness = sde_backlight_device_get_brightness,
 };
 
+static ssize_t doze_brightness_show(struct device *device, struct device_attribute *attr, char *buf)
+{
+	struct drm_connector *conn = dev_get_drvdata(device);
+	struct sde_connector *c_conn = to_sde_connector(conn);
+	struct dsi_display *display = c_conn->display;
+
+	return scnprintf(buf, PAGE_SIZE, "%u", display->panel->bl_config.doze_bl_level);
+}
+
+static ssize_t doze_brightness_store(struct device *device, struct device_attribute *attr,
+				     const char *buf, size_t count)
+{
+	struct drm_connector *conn = dev_get_drvdata(device);
+	struct sde_connector *c_conn = to_sde_connector(conn);
+	struct dsi_display *display = c_conn->display;
+	struct sde_kms *sde_kms;
+	uint32_t doze_brightness = 0;
+	int rc = 0;
+
+	sde_kms = sde_connector_get_kms(conn);
+	if (!sde_kms) {
+		SDE_ERROR("invalid kms\n");
+		return -EINVAL;
+	}
+
+	rc = kstrtouint(buf, 10, &doze_brightness);
+	if (rc) {
+		SDE_ERROR("invalid doze brightness level, rc = %d\n", rc);
+		return -EINVAL;
+	}
+
+	if (doze_brightness > display->panel->bl_config.aod_bl_max_level)
+		doze_brightness = display->panel->bl_config.aod_bl_max_level;
+
+	if (!c_conn->allow_bl_update) {
+		c_conn->unset_doze_bl_level = doze_brightness;
+		return count;
+	}
+
+	sde_vm_lock(sde_kms);
+
+	if (!sde_vm_owns_hw(sde_kms)) {
+		SDE_DEBUG("skipping doze bl update due to HW unavailability\n");
+		goto error;
+	}
+
+	if (c_conn->ops.set_backlight) {
+		rc = c_conn->ops.set_backlight(conn, display, doze_brightness, true);
+		if (rc)
+			SDE_ERROR("failed to set doze brightness level %u, rc = %d\n",
+				  doze_brightness, rc);
+
+		c_conn->unset_doze_bl_level = 0;
+	}
+
+error:
+	sde_vm_unlock(sde_kms);
+	return count;
+}
+
+static ssize_t max_doze_brightness_show(struct device *device, struct device_attribute *attr,
+					char *buf)
+{
+	struct drm_connector *conn = dev_get_drvdata(device);
+	struct sde_connector *c_conn = to_sde_connector(conn);
+	struct dsi_display *display = c_conn->display;
+
+	return scnprintf(buf, PAGE_SIZE, "%u", display->panel->bl_config.aod_bl_max_level);
+}
+
+static DEVICE_ATTR_RW(doze_brightness);
+static DEVICE_ATTR_RO(max_doze_brightness);
+
 static int sde_backlight_cooling_cb(struct notifier_block *nb,
 					unsigned long val, void *data)
 {
@@ -232,7 +294,8 @@ static int sde_backlight_cooling_cb(struct notifier_block *nb,
 	return 0;
 }
 
-static struct attribute *bl_dev_attrs[] = { NULL };
+static struct attribute *bl_dev_attrs[] = { &dev_attr_doze_brightness.attr,
+					    &dev_attr_max_doze_brightness.attr, NULL };
 
 static const struct attribute_group bl_attr_group = {
 	.attrs = bl_dev_attrs,
@@ -754,12 +817,13 @@ static int _sde_connector_update_dimming_bl_lut(struct sde_connector *c_conn,
 	bl_config = &dsi_display->panel->bl_config;
 	bl_config->dimming_bl_lut = msm_property_get_blob(&c_conn->property_info,
 			&c_state->property_state, &sz, CONNECTOR_PROP_DIMMING_BL_LUT);
-	rc = c_conn->ops.set_backlight(&c_conn->base, dsi_display, bl_config->bl_level,
-				       bl_config->doze_bl_level);
-	if (!rc) {
+	rc = c_conn->ops.set_backlight(&c_conn->base, dsi_display, bl_config->bl_level, false);
+	if (!rc)
 		c_conn->unset_bl_level = 0;
+
+	rc = c_conn->ops.set_backlight(&c_conn->base, dsi_display, bl_config->doze_bl_level, true);
+	if (!rc)
 		c_conn->unset_doze_bl_level = 0;
-	}
 
 	return 0;
 }
@@ -867,17 +931,25 @@ static int _sde_connector_update_bl_scale(struct sde_connector *c_conn)
 
 	if (c_conn->unset_bl_level) {
 		bl_config->bl_level = c_conn->unset_bl_level;
+		rc = c_conn->ops.set_backlight(&c_conn->base, dsi_display, bl_config->bl_level,
+					       false);
+	}
+
+	if (c_conn->unset_doze_bl_level) {
 		bl_config->doze_bl_level = c_conn->unset_doze_bl_level;
+		c_conn->ops.set_backlight(&c_conn->base, dsi_display, bl_config->doze_bl_level,
+					  true);
 	}
 
 	SDE_DEBUG("bl_scale = %u, bl_scale_sv = %u, bl_level = %u\n",
 		bl_config->bl_scale, bl_config->bl_scale_sv,
 		bl_config->bl_level);
-	rc = c_conn->ops.set_backlight(&c_conn->base, dsi_display, bl_config->bl_level,
-				       bl_config->doze_bl_level);
+
 	if (!rc)
 		sde_dimming_bl_notify(c_conn, bl_config);
+
 	c_conn->unset_bl_level = 0;
+	c_conn->unset_doze_bl_level = 0;
 
 	return rc;
 }
