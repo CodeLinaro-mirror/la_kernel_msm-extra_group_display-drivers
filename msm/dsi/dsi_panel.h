@@ -316,6 +316,10 @@ struct dsi_panel {
 
 	struct dsi_panel_dimming_off_from_off_to_on dimming_off_from_off_to_on;
 	struct dsi_panel_smooth_br smooth_br;
+
+	// Delay for DDIC reset in panel power-on-to-power-on scenarios
+	// (used for specific panels needing additional reset time)
+	u32 dsi_panel_reset_delay_on_to_on;
 };
 
 static inline bool dsi_panel_ulps_feature_enabled(struct dsi_panel *panel)
@@ -388,6 +392,8 @@ int dsi_panel_set_lp2(struct dsi_panel *panel);
 int dsi_panel_set_nolp(struct dsi_panel *panel);
 
 int dsi_panel_prepare(struct dsi_panel *panel);
+
+int dsi_panel_reset(struct dsi_panel *panel);
 
 int dsi_panel_enable(struct dsi_panel *panel);
 

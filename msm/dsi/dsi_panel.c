@@ -286,7 +286,7 @@ static int dsi_panel_trigger_esd_attack(struct dsi_panel *panel)
 	return dsi_panel_trigger_esd_attack_sub(r_config->reset_gpio);
 }
 
-static int dsi_panel_reset(struct dsi_panel *panel)
+int dsi_panel_reset(struct dsi_panel *panel)
 {
 	int rc = 0;
 	struct dsi_panel_reset_config *r_config = &panel->reset_config;
@@ -2296,6 +2296,7 @@ static int dsi_panel_parse_misc_features(struct dsi_panel *panel)
 	struct dsi_parser_utils *utils = &panel->utils;
 	const char *string;
 	int i, rc = 0;
+	u32 val;
 
 	panel->ulps_feature_enabled =
 		utils->read_bool(utils->data, "qcom,ulps-enabled");
@@ -2325,6 +2326,12 @@ static int dsi_panel_parse_misc_features(struct dsi_panel *panel)
 
 	panel->skip_panel_off = utils->read_bool(utils->data,
 			"qcom,skip-panel-power-off");
+
+	rc = utils->read_u32(utils->data, "qcom,panel-reset-delay-on-to-on", &val);
+	if (!rc)
+		panel->dsi_panel_reset_delay_on_to_on = val;
+	else
+		panel->dsi_panel_reset_delay_on_to_on = 0;
 
 	panel->spr_info.enable = false;
 	panel->spr_info.pack_type = MSM_DISPLAY_SPR_TYPE_MAX;
