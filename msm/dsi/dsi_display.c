@@ -8,6 +8,7 @@
 #include <linux/of.h>
 #include <linux/of_gpio.h>
 #include <linux/err.h>
+#include <linux/soc/qcom/panel_event_notifier.h>
 #include <linux/version.h>
 
 #include "mcu_display_exports.h"
@@ -6367,6 +6368,31 @@ static int dsi_display_power_notifier(struct notifier_block *nb, unsigned long m
 	struct dsi_display *display = container_of(nb, struct dsi_display, nb);
 
 	mutex_lock(&display->panel->panel_lock);
+	// This block specifically addresses the Aod-Off scenario where a complete DDIC reset
+	// is required for specific panels if fails to obtain mode from MCU. If so, it toggles
+	// the display reset pin with a controlled delay to ensure a proper reset of the DDIC.
+	if (display->panel->dsi_panel_reset_delay_on_to_on &&
+	    display->panel->power_mode == SDE_MODE_DPMS_OFF && ((int)mode < 0)) {
+		struct panel_event_notification notification;
+		unsigned long delay = display->panel->dsi_panel_reset_delay_on_to_on * 1000;
+
+		DSI_INFO(
+			"Toggling display reset pin with %d ms delay to ensure proper %s ddic reset\n",
+			display->panel->dsi_panel_reset_delay_on_to_on, display->panel->name);
+		if (dsi_panel_reset(display->panel)) {
+			mutex_unlock(&display->panel->panel_lock);
+			return 0;
+		}
+		usleep_range(delay, delay + 1000);
+		display->panel->actual_power_mode = SDE_MODE_DPMS_OFF;
+		mutex_unlock(&display->panel->panel_lock);
+		notification.notif_type = DRM_PANEL_EVENT_RESET;
+		notification.panel = dsi_display_get_drm_panel(display);
+		panel_event_notification_trigger(PANEL_EVENT_NOTIFICATION_PRIMARY, &notification);
+
+		return 0;
+	}
+
 	switch (mode) {
 	case MCU_DISPLAY_OFF:
 		display->panel->actual_power_mode = SDE_MODE_DPMS_OFF;
