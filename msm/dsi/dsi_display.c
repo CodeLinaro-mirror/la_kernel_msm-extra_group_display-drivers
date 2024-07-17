@@ -1524,7 +1524,7 @@ int dsi_display_set_power(struct drm_connector *connector,
 	 * Must flush pending defer_set_backlight_work
 	 * if it hasn't been executed by the next display mode transition
 	 */
-	if (delayed_work_pending(&display->defer_set_backlight_work))
+	while (delayed_work_pending(&display->defer_set_backlight_work))
 		flush_delayed_work(&display->defer_set_backlight_work);
 
 	switch (power_mode) {
