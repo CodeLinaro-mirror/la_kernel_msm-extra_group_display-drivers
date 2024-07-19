@@ -6401,6 +6401,23 @@ static int dsi_display_power_notifier(struct notifier_block *nb, unsigned long m
 	return 0;
 }
 
+static void dsi_display_initialize_power_notification(struct dsi_display *display)
+{
+	INIT_DELAYED_WORK(&display->delay_register_power_notifier_work,
+			  delay_register_power_notifier_work);
+	display->max_delay_register_power_notifier_retries = 10;
+	display->nb.notifier_call = dsi_display_power_notifier;
+	if (mcu_display_register_panel_power_notifier(&display->nb) == -ENODEV)
+		schedule_delayed_work(&display->delay_register_power_notifier_work,
+				      msecs_to_jiffies(DELAY_POWER_NOTIFIER_REG_TIME_MS));
+}
+
+static void dsi_display_deinitialize_power_notification(struct dsi_display *display)
+{
+	cancel_delayed_work_sync(&display->delay_register_power_notifier_work);
+	mcu_display_unregister_panel_power_notifier(&display->nb);
+}
+
 int dsi_display_dev_probe(struct platform_device *pdev)
 {
 	struct dsi_display *display = NULL;
@@ -6420,6 +6437,8 @@ int dsi_display_dev_probe(struct platform_device *pdev)
 		rc = -ENOMEM;
 		goto end;
 	}
+
+	dsi_display_initialize_power_notification(display);
 
 	display->post_cmd_tx_workq = create_singlethread_workqueue(
 			"dsi_post_cmd_tx_workq");
@@ -6478,14 +6497,6 @@ int dsi_display_dev_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, display);
 
-	INIT_DELAYED_WORK(&display->delay_register_power_notifier_work,
-			  delay_register_power_notifier_work);
-	display->max_delay_register_power_notifier_retries = 10;
-	display->nb.notifier_call = dsi_display_power_notifier;
-	if (mcu_display_register_panel_power_notifier(&display->nb) == -ENODEV)
-		schedule_delayed_work(&display->delay_register_power_notifier_work,
-				      msecs_to_jiffies(DELAY_POWER_NOTIFIER_REG_TIME_MS));
-
 	if (!dsi_display_validate_res(display)) {
 		rc = -EPROBE_DEFER;
 		DSI_ERR("resources required for display probe not present: rc=%d\n", rc);
@@ -6517,8 +6528,12 @@ int dsi_display_dev_probe(struct platform_device *pdev)
 
 	return 0;
 end:
-	if (display)
+	if (display) {
+		dsi_display_deinitialize_power_notification(display);
+		if (display->post_cmd_tx_workq)
+			destroy_workqueue(display->post_cmd_tx_workq);
 		devm_kfree(&pdev->dev, display);
+	}
 
 	return rc;
 }
@@ -6536,7 +6551,7 @@ int dsi_display_dev_remove(struct platform_device *pdev)
 
 	display = platform_get_drvdata(pdev);
 
-	mcu_display_unregister_panel_power_notifier(&display->nb);
+	dsi_display_deinitialize_power_notification(display);
 
 	/* decrement ref count */
 	of_node_put(display->panel_node);
