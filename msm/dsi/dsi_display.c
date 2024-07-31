@@ -274,8 +274,8 @@ static unsigned long _dsi_display_get_backlight_delay_jiffies(struct dsi_display
 	return 0;
 }
 
-static int dsi_display_set_backlight_locked(struct dsi_display *display, u32 bl_lvl,
-					    u32 doze_bl_lvl);
+static int dsi_display_set_backlight_locked(struct dsi_display *display, u32 bl_lvl);
+static int dsi_display_set_doze_backlight_locked(struct dsi_display *display, u32 doze_bl_lvl);
 
 static void _defer_set_backlight_work(struct work_struct *work)
 {
@@ -284,34 +284,62 @@ static void _defer_set_backlight_work(struct work_struct *work)
 	struct dsi_panel *panel = display->panel;
 
 	mutex_lock(&panel->panel_lock);
-	dsi_display_set_backlight_locked(display, display->deferred_bl_level,
-					 display->deferred_doze_bl_level);
+	dsi_display_set_backlight_locked(display, display->deferred_bl_level);
 	mutex_unlock(&panel->panel_lock);
 }
 
-static int _dsi_display_queue_defer_backlight(struct dsi_display *display, u32 bl_lvl,
-					      u32 doze_bl_lvl)
+static void _defer_set_doze_backlight_work(struct work_struct *work)
+{
+	struct dsi_display *display =
+		container_of(work, struct dsi_display, defer_set_doze_backlight_work.work);
+	struct dsi_panel *panel = display->panel;
+
+	mutex_lock(&panel->panel_lock);
+	dsi_display_set_doze_backlight_locked(display, display->deferred_doze_bl_level);
+	mutex_unlock(&panel->panel_lock);
+}
+
+static int _dsi_display_queue_defer_backlight(struct dsi_display *display, u32 bl_lvl)
 {
 	unsigned long defer_jiffies = _dsi_display_get_backlight_delay_jiffies(display);
 
 	if (defer_jiffies == 0)
-		return dsi_display_set_backlight_locked(display, bl_lvl, doze_bl_lvl);
+		return dsi_display_set_backlight_locked(display, bl_lvl);
 
 	display->deferred_bl_level = bl_lvl;
-	display->deferred_doze_bl_level = doze_bl_lvl;
 	if (!delayed_work_pending(&display->defer_set_backlight_work)) {
 		queue_delayed_work(display->defer_set_backlight_wq,
 				   &display->defer_set_backlight_work, defer_jiffies);
-		DSI_INFO("Defer backlight request for %d ms, bl_lvl=%d, doze_bl_lvl=%d\n",
-			 jiffies_to_msecs(defer_jiffies), bl_lvl, doze_bl_lvl);
+		DSI_INFO("Defer backlight request for %d ms, bl_lvl=%u\n",
+			 jiffies_to_msecs(defer_jiffies), bl_lvl);
 	} else {
-		DSI_INFO("Deferred backlight request updated, bl_lvl=%d, doze_bl_lvl=%d", bl_lvl,
-			 doze_bl_lvl);
+		DSI_INFO("Deferred backlight request updated, bl_lvl=%u\n", bl_lvl);
 	}
 
 	return 0;
 }
 
+static int _dsi_display_queue_defer_doze_backlight(struct dsi_display *display, u32 bl_lvl)
+{
+	unsigned long defer_jiffies = _dsi_display_get_backlight_delay_jiffies(display);
+
+	if (defer_jiffies == 0)
+		return dsi_display_set_doze_backlight_locked(display, bl_lvl);
+
+	display->deferred_doze_bl_level = bl_lvl;
+	if (!delayed_work_pending(&display->defer_set_doze_backlight_work)) {
+		queue_delayed_work(display->defer_set_backlight_wq,
+				   &display->defer_set_doze_backlight_work, defer_jiffies);
+		DSI_INFO("Defer doze backlight request for %d ms, doze_bl_lvl=%u\n",
+			 jiffies_to_msecs(defer_jiffies), bl_lvl);
+	} else {
+		DSI_INFO("Deferred doze backlight request updated, doze_bl_lvl=%u\n", bl_lvl);
+	}
+
+	return 0;
+}
+
+/* TODO(b/346923477): Remove LP1 dwork once the framework fix the issue */
 static void _defer_lp1_backlight_work(struct work_struct *work)
 {
 	struct dsi_display *display =
@@ -319,29 +347,46 @@ static void _defer_lp1_backlight_work(struct work_struct *work)
 	struct dsi_panel *panel = display->panel;
 
 	mutex_lock(&panel->panel_lock);
-	_dsi_display_queue_defer_backlight(display, display->deferred_lp1_bl_level,
-					   display->deferred_lp1_doze_bl_level);
+	_dsi_display_queue_defer_backlight(display, display->deferred_lp1_bl_level);
+	mutex_unlock(&panel->panel_lock);
+}
+
+static void _defer_lp1_doze_backlight_work(struct work_struct *work)
+{
+	struct dsi_display *display =
+		container_of(work, struct dsi_display, defer_lp1_doze_backlight_work.work);
+	struct dsi_panel *panel = display->panel;
+
+	mutex_lock(&panel->panel_lock);
+	_dsi_display_queue_defer_doze_backlight(display, display->deferred_lp1_doze_bl_level);
 	mutex_unlock(&panel->panel_lock);
 }
 
 #define LP1_BACKLIGHT_DEFER_TIME msecs_to_jiffies(50)
-static void _dsi_display_defer_lp1_backlight(struct dsi_display *display, u32 bl_lvl,
-					     u32 doze_bl_lvl)
+static void _dsi_display_defer_lp1_backlight(struct dsi_display *display, u32 bl_lvl, bool is_doze)
 {
-	display->deferred_lp1_bl_level = bl_lvl;
-	display->deferred_lp1_doze_bl_level = doze_bl_lvl;
-	if (!delayed_work_pending(&display->defer_lp1_backlight_work)) {
-		queue_delayed_work(display->defer_set_backlight_wq,
-				   &display->defer_lp1_backlight_work, LP1_BACKLIGHT_DEFER_TIME);
+	if (is_doze) {
+		display->deferred_lp1_doze_bl_level = bl_lvl;
+		DSI_INFO("Defer lp1 doze backlight, doze_bl_lvl=%u\n",
+			 display->deferred_lp1_doze_bl_level);
+		if (!delayed_work_pending(&display->defer_lp1_doze_backlight_work))
+			queue_delayed_work(display->defer_set_backlight_wq,
+					   &display->defer_lp1_doze_backlight_work,
+					   LP1_BACKLIGHT_DEFER_TIME);
+	} else {
+		display->deferred_lp1_bl_level = bl_lvl;
+		DSI_INFO("Defer lp1 backlight, bl_lvl=%u\n", display->deferred_lp1_bl_level);
+		if (!delayed_work_pending(&display->defer_lp1_backlight_work))
+			queue_delayed_work(display->defer_set_backlight_wq,
+					   &display->defer_lp1_backlight_work,
+					   LP1_BACKLIGHT_DEFER_TIME);
 	}
-	DSI_INFO("Defer lp1 backlight, bl_lvl=%d, doze_bl_lvl=%d", bl_lvl, doze_bl_lvl);
 }
 
-static int dsi_display_set_backlight_locked(struct dsi_display *display, u32 bl_lvl,
-					    u32 doze_bl_lvl)
+static int dsi_display_set_backlight_locked(struct dsi_display *display, u32 bl_lvl)
 {
 	struct dsi_panel *panel = display->panel;
-	u64 bl_temp, doze_bl_temp;
+	u64 bl_temp;
 	int rc = 0;
 	int prev_hbm_on = panel->bl_config.is_hbm_on;
 
@@ -360,15 +405,14 @@ static int dsi_display_set_backlight_locked(struct dsi_display *display, u32 bl_
 		bl_temp += panel->bl_config.hbm_bl_min_level;
 
 		rc = dsi_panel_set_hbm_locked(panel, (u32)bl_temp);
-	} else if (panel->bl_config.is_hbm_on) {
+	} else if (prev_hbm_on) {
 		/* TODO(b/329830592): Add dwork here for smooth HBM off transition */
 		rc = dsi_panel_set_backlight_locked(panel, panel->bl_config.hbm_transition_point);
 		rc |= dsi_panel_set_hbm_locked(panel, -1);
 
 		/* Reschedule br request as we just exit HBM mode */
-		DSI_INFO("Reschedule brightness request, bl_lvl = %d, doze_bl_lvl = %d\n", bl_lvl,
-			 doze_bl_lvl);
-		return _dsi_display_queue_defer_backlight(display, bl_lvl, doze_bl_lvl);
+		DSI_INFO("Reschedule brightness request due to HBM OFF, bl_lvl = %d\n", bl_lvl);
+		rc |= _dsi_display_queue_defer_backlight(display, bl_lvl);
 	} else {
 		rc = dsi_panel_set_backlight_locked(panel, (u32)bl_temp);
 	}
@@ -378,16 +422,8 @@ static int dsi_display_set_backlight_locked(struct dsi_display *display, u32 bl_
 		return rc;
 	}
 
-	doze_bl_temp = scale_backlight_locked(panel, doze_bl_lvl);
-	rc = dsi_panel_set_doze_backlight_locked(panel, (u32)doze_bl_temp);
-	if (rc) {
-		DSI_ERR("unable to set doze backlight");
-		return rc;
-	}
-
-	DSI_INFO("brightness: nbm: %u, aod: %u", bl_lvl, doze_bl_lvl);
+	DSI_INFO("brightness: setting nbm to %u\n", bl_lvl);
 	panel->bl_config.bl_level = bl_lvl;
-	panel->bl_config.doze_bl_level = doze_bl_lvl;
 
 	if (prev_hbm_on != panel->bl_config.is_hbm_on)
 		pwr_state_changed(display);
@@ -395,8 +431,28 @@ static int dsi_display_set_backlight_locked(struct dsi_display *display, u32 bl_
 	return rc;
 }
 
+static int dsi_display_set_doze_backlight_locked(struct dsi_display *display, u32 bl_lvl)
+{
+	int rc = 0;
+	struct dsi_panel *panel = display->panel;
+
+	if (!dsi_panel_initialized(panel))
+		return -EINVAL;
+
+	rc = dsi_panel_set_doze_backlight_locked(panel, bl_lvl);
+	if (rc) {
+		DSI_ERR("unable to set doze backlight");
+		return rc;
+	}
+
+	DSI_INFO("brightness: setting aod to %u\n", bl_lvl);
+	panel->bl_config.doze_bl_level = bl_lvl;
+
+	return rc;
+}
+
 int dsi_display_set_backlight(struct drm_connector *connector, void *display, u32 bl_lvl,
-			      u32 doze_bl_lvl)
+			      bool is_doze)
 {
 	struct dsi_display *dsi_display = display;
 	struct dsi_panel *panel;
@@ -413,11 +469,17 @@ int dsi_display_set_backlight(struct drm_connector *connector, void *display, u3
 		goto error;
 	}
 
+	/* TODO(b/346923477): Remove LP1 dwork once the framework fix the issue */
 	/* The power mode might be set to LP2 due to pm suspend, LP2 checking is needed */
-	if (panel->power_mode == SDE_MODE_DPMS_LP1 || panel->power_mode == SDE_MODE_DPMS_LP2)
-		_dsi_display_defer_lp1_backlight(dsi_display, bl_lvl, doze_bl_lvl);
+	if (panel->power_mode == SDE_MODE_DPMS_LP1 || panel->power_mode == SDE_MODE_DPMS_LP2) {
+		_dsi_display_defer_lp1_backlight(dsi_display, bl_lvl, is_doze);
+		goto error;
+	}
+
+	if (is_doze)
+		rc = _dsi_display_queue_defer_doze_backlight(dsi_display, bl_lvl);
 	else
-		rc = _dsi_display_queue_defer_backlight(dsi_display, bl_lvl, doze_bl_lvl);
+		rc = _dsi_display_queue_defer_backlight(dsi_display, bl_lvl);
 
 error:
 	mutex_unlock(&panel->panel_lock);
@@ -1515,10 +1577,14 @@ int dsi_display_set_power(struct drm_connector *connector,
 		usleep_range(defer_ms * 1000, defer_ms * 1000 + 10);
 	}
 
+	/* TODO(b/346923477): Remove LP1 dwork once the framework fix the issue */
 	/* Flush while LP1 -> LP2 or LP1 -> OFF */
 	if (delayed_work_pending(&display->defer_lp1_backlight_work) &&
 	    power_mode != SDE_MODE_DPMS_ON)
 		flush_delayed_work(&display->defer_lp1_backlight_work);
+	if (delayed_work_pending(&display->defer_lp1_doze_backlight_work) &&
+	    power_mode != SDE_MODE_DPMS_ON)
+		flush_delayed_work(&display->defer_lp1_doze_backlight_work);
 
 	/**
 	 * Must flush pending defer_set_backlight_work
@@ -1526,6 +1592,9 @@ int dsi_display_set_power(struct drm_connector *connector,
 	 */
 	while (delayed_work_pending(&display->defer_set_backlight_work))
 		flush_delayed_work(&display->defer_set_backlight_work);
+
+	while (delayed_work_pending(&display->defer_set_doze_backlight_work))
+		flush_delayed_work(&display->defer_set_doze_backlight_work);
 
 	switch (power_mode) {
 	case SDE_MODE_DPMS_LP1:
@@ -4635,7 +4704,11 @@ static int dsi_display_res_init(struct dsi_display *display)
 		goto error_panel_put;
 	}
 	INIT_DELAYED_WORK(&display->defer_set_backlight_work, _defer_set_backlight_work);
+	INIT_DELAYED_WORK(&display->defer_set_doze_backlight_work, _defer_set_doze_backlight_work);
+
+	/* TODO(b/346923477): Remove LP1 dwork once the framework fix the issue */
 	INIT_DELAYED_WORK(&display->defer_lp1_backlight_work, _defer_lp1_backlight_work);
+	INIT_DELAYED_WORK(&display->defer_lp1_doze_backlight_work, _defer_lp1_doze_backlight_work);
 
 	display->panel->te_using_watchdog_timer |= display->sw_te_using_wd;
 

@@ -307,10 +307,13 @@ struct dsi_display {
 
 	struct workqueue_struct *defer_set_backlight_wq;
 	struct delayed_work defer_set_backlight_work;
+	struct delayed_work defer_set_doze_backlight_work;
 	u32 deferred_bl_level;
 	u32 deferred_doze_bl_level;
 
+	/* TODO(b/346923477): Remove LP1 dwork once the framework fix the issue */
 	struct delayed_work defer_lp1_backlight_work;
+	struct delayed_work defer_lp1_doze_backlight_work;
 	u32 deferred_lp1_bl_level;
 	u32 deferred_lp1_doze_bl_level;
 
@@ -693,12 +696,10 @@ void dsi_display_enable_event(struct drm_connector *connector,
  * @connector:          Pointer to drm connector structure
  * @display:            Handle to display.
  * @bl_lvl:             Backlight level.
- * @doze_bl_lvl:        Doze backlight level.
- * @event_info:         Event callback definition.
- * @enable:             Whether to enable/disable the event interrupt.
+ * @is_doze:            True for setting doze brightness (AoD)
  */
 int dsi_display_set_backlight(struct drm_connector *connector, void *display, u32 bl_lvl,
-			      u32 doze_bl_lvl);
+			      bool is_doze);
 
 /**
  * dsi_display_check_status() - check if panel is dead or alive

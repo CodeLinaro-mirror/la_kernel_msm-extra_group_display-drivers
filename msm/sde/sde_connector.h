@@ -181,10 +181,10 @@ struct sde_connector_ops {
 	 * @connector: Pointer to drm connector structure
 	 * @display: Pointer to private display structure
 	 * @bl_lvl: Backlight level
-	 * @doze_bl_lvl: Doze backlight level
+	 * @is_doze: True for setting doze brightness (AoD)
 	 */
 	int (*set_backlight)(struct drm_connector *connector, void *display, u32 bl_lvl,
-			     u32 doze_bl_lvl);
+			     bool is_doze);
 
 	/**
 	 * set_colorspace - set colorspace for connector
