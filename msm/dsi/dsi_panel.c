@@ -5118,6 +5118,8 @@ int dsi_panel_enable(struct dsi_panel *panel)
 					panel->name, rc);
 				goto error;
 			}
+			DSI_INFO("[%s] send critical on cmds in skip panel-on condition\n",
+				 panel->name);
 		}
 	}
 	panel->panel_initialized = true;
