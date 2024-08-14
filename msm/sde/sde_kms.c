@@ -4102,6 +4102,13 @@ retry:
 			continue;
 
 		lp = sde_connector_get_lp(conn);
+		if (lp == SDE_MODE_DPMS_ON) {
+			DRM_ERROR("Abort PM suspend due to power mode lp %d, conn %d\n", lp,
+				  conn->base.id);
+			ret = -EBUSY;
+			goto unlock;
+		}
+
 		if (lp == SDE_MODE_DPMS_LP1) {
 			/* transition LP1->LP2 on pm suspend */
 			ret = sde_connector_set_property_for_commit(conn, state,
@@ -4126,10 +4133,8 @@ retry:
 				goto unlock;
 			}
 
-			if (lp != SDE_MODE_DPMS_LP1) {
-				DRM_ERROR("deactivate crtc %d!\n", conn->state->crtc->base.id);
+			if (lp != SDE_MODE_DPMS_LP1)
 				crtc_state->active = false;
-			}
 			++num_crtcs;
 		}
 	}
@@ -4171,6 +4176,9 @@ unlock:
 
 	drm_modeset_drop_locks(&ctx);
 	drm_modeset_acquire_fini(&ctx);
+
+	if (ret == -EBUSY)
+		return ret;
 
 	/*
 	 * pm runtime driver avoids multiple runtime_suspend API call by
