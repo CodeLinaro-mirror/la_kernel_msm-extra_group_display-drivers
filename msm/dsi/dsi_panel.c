@@ -359,6 +359,7 @@ skip_reset_gpio:
 	}
 
 exit:
+	DSI_INFO("[%s] reset\n", panel->name);
 	return rc;
 }
 
@@ -5098,6 +5099,7 @@ int dsi_panel_enable(struct dsi_panel *panel)
 
 error:
 	mutex_unlock(&panel->panel_lock);
+	DSI_INFO("[%s] enable\n", panel->name);
 	return rc;
 }
 
@@ -5218,6 +5220,7 @@ int dsi_panel_disable(struct dsi_panel *panel)
 	panel->actual_power_mode = SDE_MODE_DPMS_OFF;
 
 	mutex_unlock(&panel->panel_lock);
+	DSI_INFO("[%s] disable\n", panel->name);
 	return rc;
 }
 

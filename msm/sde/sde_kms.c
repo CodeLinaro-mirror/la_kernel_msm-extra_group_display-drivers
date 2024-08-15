@@ -4125,8 +4125,10 @@ retry:
 				goto unlock;
 			}
 
-			if (lp != SDE_MODE_DPMS_LP1)
+			if (lp != SDE_MODE_DPMS_LP1) {
+				DRM_ERROR("deactivate crtc %d!\n", conn->state->crtc->base.id);
 				crtc_state->active = false;
+			}
 			++num_crtcs;
 		}
 	}
