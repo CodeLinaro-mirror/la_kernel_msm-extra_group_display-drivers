@@ -3829,6 +3829,11 @@ static void dsi_panel_setup_vm_ops(struct dsi_panel *panel, bool trusted_vm_env)
 	}
 }
 
+void dsi_panel_assign_sde_conn_sysfs_dev_kobj(struct dsi_panel *panel, struct kobject *kobj)
+{
+	panel->conn_dev_kobj = kobj;
+}
+
 struct dsi_panel *dsi_panel_get(struct device *parent,
 				struct device_node *of_node,
 				struct device_node *parser_node,
@@ -4641,6 +4646,14 @@ error:
 	return rc;
 }
 
+static inline void pwr_state_changed(struct dsi_panel *panel)
+{
+	if (panel->conn_dev_kobj)
+		sysfs_notify(panel->conn_dev_kobj, "panel_power_state", NULL);
+	else
+		DSI_ERR("%s failed!\n", __func__);
+}
+
 int dsi_panel_set_lp1(struct dsi_panel *panel)
 {
 	int rc = 0;
@@ -4666,10 +4679,17 @@ int dsi_panel_set_lp1(struct dsi_panel *panel)
 		dsi_pwr_panel_regulator_mode_set(&panel->power_info,
 			"ibb", REGULATOR_MODE_IDLE);
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_LP1);
-	if (rc)
+	SDE_EVT32(panel->power_mode, SDE_MODE_DPMS_LP1, rc);
+	if (rc) {
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_LP1 cmd, rc=%d\n", panel->name, rc);
+	} else {
+		panel->power_mode = SDE_MODE_DPMS_LP1;
+		panel->actual_power_mode = SDE_MODE_DPMS_LP1;
+	}
 exit:
 	mutex_unlock(&panel->panel_lock);
+	if (!rc)
+		pwr_state_changed(panel);
 	return rc;
 }
 
@@ -4687,11 +4707,18 @@ int dsi_panel_set_lp2(struct dsi_panel *panel)
 		goto exit;
 
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_LP2);
-	if (rc)
+	SDE_EVT32(panel->power_mode, SDE_MODE_DPMS_LP2, rc);
+	if (rc) {
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_LP2 cmd, rc=%d\n",
 		       panel->name, rc);
+	} else {
+		panel->power_mode = SDE_MODE_DPMS_LP2;
+		panel->actual_power_mode = SDE_MODE_DPMS_LP2;
+	}
 exit:
 	mutex_unlock(&panel->panel_lock);
+	if (!rc)
+		pwr_state_changed(panel);
 	return rc;
 }
 
@@ -4761,10 +4788,17 @@ int dsi_panel_set_nolp(struct dsi_panel *panel)
 		dsi_pwr_panel_regulator_mode_set(&panel->power_info,
 			"ibb", REGULATOR_MODE_NORMAL);
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_NOLP);
-	if (rc)
+	SDE_EVT32(panel->power_mode, SDE_MODE_DPMS_ON, rc);
+	if (rc) {
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_NOLP cmd, rc=%d\n", panel->name, rc);
+	} else {
+		panel->power_mode = SDE_MODE_DPMS_ON;
+		panel->actual_power_mode = SDE_MODE_DPMS_ON;
+	}
 exit:
 	mutex_unlock(&panel->panel_lock);
+	if (!rc)
+		pwr_state_changed(panel);
 	return rc;
 }
 
@@ -5083,6 +5117,7 @@ int dsi_panel_post_switch(struct dsi_panel *panel)
 int dsi_panel_enable(struct dsi_panel *panel)
 {
 	int rc = 0;
+	int previous_power_mode = panel->power_mode;
 
 	if (!panel) {
 		DSI_ERR("Invalid params\n");
@@ -5119,15 +5154,18 @@ int dsi_panel_enable(struct dsi_panel *panel)
 		// This is necessary if the MCU fails to restore the setting during
 		// display control yield.
 		// (e.g., in the case of a P11 frame buffer end column address issue).
-		if (panel->panel_mode == DSI_OP_CMD_MODE) {
+		u32 count = panel->cur_mode->priv_info->cmd_sets[DSI_CMD_SET_CMD_CRIT_ON].count;
+
+		if (count && panel->panel_mode == DSI_OP_CMD_MODE) {
 			rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_CMD_CRIT_ON);
 			if (rc) {
 				DSI_ERR("[%s] failed to send DSI_CMD_SET_CMD_CRIT_ON cmds, rc=%d\n",
 					panel->name, rc);
-				goto error;
+				rc = 0;
+			} else {
+				DSI_INFO("[%s] send critical on cmds in skip panel-on condition\n",
+					 panel->name);
 			}
-			DSI_INFO("[%s] send critical on cmds in skip panel-on condition\n",
-				 panel->name);
 		}
 	}
 	panel->panel_initialized = true;
@@ -5135,7 +5173,10 @@ int dsi_panel_enable(struct dsi_panel *panel)
 	panel->actual_power_mode = SDE_MODE_DPMS_ON;
 
 error:
+	SDE_EVT32(previous_power_mode, SDE_MODE_DPMS_ON, rc);
 	mutex_unlock(&panel->panel_lock);
+	if (!rc)
+		pwr_state_changed(panel);
 	DSI_INFO("[%s] enable\n", panel->name);
 	return rc;
 }
@@ -5249,14 +5290,22 @@ int dsi_panel_disable(struct dsi_panel *panel)
 		 * Need to wait longer than normal reset case since the DDIC needs
 		 * more time to re-initialize from Display ON state.
 		 */
-		usleep_range(panel->reset_config.esd_post_reset_time * 1000,
-			     (panel->reset_config.esd_post_reset_time * 1000) + 10);
+		if (!rc) {
+			usleep_range(panel->reset_config.esd_post_reset_time * 1000,
+				     (panel->reset_config.esd_post_reset_time * 1000) + 10);
+		} else {
+			DSI_ERR("[%s] failed complete ddic reset during ESD recevory!\n",
+				panel->name);
+			rc = 0;
+		}
 	}
+	SDE_EVT32(panel->power_mode, SDE_MODE_DPMS_OFF, rc);
 	panel->panel_initialized = false;
 	panel->power_mode = SDE_MODE_DPMS_OFF;
 	panel->actual_power_mode = SDE_MODE_DPMS_OFF;
 
 	mutex_unlock(&panel->panel_lock);
+	pwr_state_changed(panel);
 	DSI_INFO("[%s] disable\n", panel->name);
 	return rc;
 }

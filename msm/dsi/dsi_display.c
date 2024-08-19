@@ -1624,14 +1624,8 @@ int dsi_display_set_power(struct drm_connector *connector,
 		return rc;
 	}
 
-	SDE_EVT32(display->panel->power_mode, power_mode, rc);
-	DSI_DEBUG("Power mode transition from %d to %d %s",
-			display->panel->power_mode, power_mode,
-			rc ? "failed" : "successful");
-	if (!rc) {
-		display->panel->power_mode = power_mode;
-		display->panel->actual_power_mode = power_mode;
-	}
+	DSI_DEBUG("Power mode transition from %d to %d %s", display->panel->power_mode, power_mode,
+		  rc ? "failed" : "successful");
 
 	return rc;
 }
@@ -6373,6 +6367,7 @@ static int dsi_display_init(struct dsi_display *display)
 {
 	int rc = 0;
 	struct platform_device *pdev = display->pdev;
+	struct sde_connector *c_conn;
 
 	mutex_init(&display->display_lock);
 
@@ -6403,8 +6398,12 @@ static int dsi_display_init(struct dsi_display *display)
 	}
 
 	rc = component_add(&pdev->dev, &dsi_display_comp_ops);
-	if (rc)
+	if (rc) {
 		DSI_ERR("component add failed, rc=%d\n", rc);
+	} else {
+		c_conn = to_sde_connector(display->drm_conn);
+		dsi_panel_assign_sde_conn_sysfs_dev_kobj(display->panel, &c_conn->sysfs_dev->kobj);
+	}
 
 	DSI_DEBUG("component add success: %s\n", display->name);
 end:
@@ -6476,6 +6475,7 @@ static int dsi_display_power_notifier(struct notifier_block *nb, unsigned long a
 		usleep_range(delay, delay + 1000);
 		display->panel->actual_power_mode = SDE_MODE_DPMS_OFF;
 		mutex_unlock(&display->panel->panel_lock);
+		pwr_state_changed(display);
 		notification.notif_type = DRM_PANEL_EVENT_RESET;
 		notification.panel = dsi_display_get_drm_panel(display);
 		panel_event_notification_trigger(PANEL_EVENT_NOTIFICATION_PRIMARY, &notification);
@@ -8721,7 +8721,6 @@ int dsi_display_prepare(struct dsi_display *display)
 {
 	int rc = 0;
 	struct dsi_display_mode *mode;
-	bool skip_panel_on_seq_check_enabled = false;
 
 	if (!display) {
 		DSI_ERR("Invalid params\n");
@@ -8733,10 +8732,8 @@ int dsi_display_prepare(struct dsi_display *display)
 		return -EINVAL;
 	}
 
-	if (!atomic_read(&display->panel->esd_recovery_pending))
-		skip_panel_on_seq_check_enabled = true;
 	display->panel->skip_panel_on_from_off = false;
-	if (skip_panel_on_seq_check_enabled) {
+	if (!atomic_read(&display->panel->esd_recovery_pending)) {
 		if (display->panel->actual_power_mode == SDE_MODE_DPMS_ON) {
 			DSI_INFO("skip panel on\n");
 			display->panel->skip_panel_on_from_off = true;
@@ -9421,7 +9418,6 @@ int dsi_display_disable(struct dsi_display *display)
 		/* applicable only for trusted vm */
 		display->panel->panel_initialized = false;
 		display->panel->power_mode = SDE_MODE_DPMS_OFF;
-		display->panel->actual_power_mode = SDE_MODE_DPMS_OFF;
 	}
 	mutex_unlock(&display->display_lock);
 	SDE_EVT32(SDE_EVTLOG_FUNC_EXIT);

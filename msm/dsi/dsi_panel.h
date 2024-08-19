@@ -310,6 +310,8 @@ struct dsi_panel {
 	// Updated by both the microcontroller unit (MCU) and the application processor (AP)
 	// to ensure it reflects the actual power state of the panel
 	int actual_power_mode;
+	// Used for actual_power_mode change notification
+	struct kobject *conn_dev_kobj;
 	enum dsi_panel_physical_type panel_type;
 
 	struct dsi_panel_ops panel_ops;
@@ -346,6 +348,8 @@ static inline bool dsi_panel_is_type_oled(struct dsi_panel *panel)
 {
 	return (panel->panel_type == DSI_DISPLAY_PANEL_TYPE_OLED);
 }
+
+void dsi_panel_assign_sde_conn_sysfs_dev_kobj(struct dsi_panel *panel, struct kobject *kobj);
 
 struct dsi_panel *dsi_panel_get(struct device *parent,
 				struct device_node *of_node,

@@ -116,11 +116,6 @@ static void sde_dimming_bl_notify(struct sde_connector *conn, struct dsi_backlig
 	msm_mode_object_event_notify(&conn->base.base, conn->base.dev, &event, (u8 *)&bl_info);
 }
 
-static inline void pwr_state_changed(struct sde_connector *c_conn)
-{
-	sysfs_notify(&c_conn->sysfs_dev->kobj, "panel_power_state", NULL);
-}
-
 static int sde_backlight_device_update_status(struct backlight_device *bd)
 {
 	int brightness;
@@ -771,10 +766,8 @@ static int _sde_connector_update_power_locked(struct sde_connector *c_conn)
 		mutex_lock(&c_conn->lock);
 	}
 
-	if (c_conn->last_panel_power_mode != mode) {
-		pwr_state_changed(c_conn);
+	if (c_conn->last_panel_power_mode != mode)
 		c_conn->last_panel_power_mode = mode;
-	}
 
 	mutex_unlock(&c_conn->lock);
 	if (mode != SDE_MODE_DPMS_ON)
