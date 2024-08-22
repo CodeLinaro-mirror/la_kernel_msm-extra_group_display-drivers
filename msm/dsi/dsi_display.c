@@ -2185,14 +2185,17 @@ static ssize_t debugfs_alter_panel_power_mode(struct file *file, const char __us
 					      size_t user_len, loff_t *ppos)
 {
 	struct dsi_display *display = file->private_data;
+	struct dsi_backlight_config *bl_config;
 	char *buf;
-	int rc = 0, mode = 0, len = 0;
+	int rc = 0, mode = 0, len = 0, lvl = 0;
 
 	if (!display || !display->drm_conn)
 		return -ENODEV;
 
 	if (*ppos)
 		return 0;
+
+	bl_config = &display->panel->bl_config;
 
 	buf = kzalloc(PANEL_MODE_MAX_LEN, GFP_KERNEL);
 	if (ZERO_OR_NULL_PTR(buf))
@@ -2214,25 +2217,26 @@ static ssize_t debugfs_alter_panel_power_mode(struct file *file, const char __us
 
 	switch (mode) {
 	case 0: // NBM
-		if (display->panel->bl_config.is_hbm_on)
-			rc = dsi_panel_set_hbm_locked(display->panel, -1);
+		if (bl_config->is_hbm_on)
+			rc = dsi_display_set_hbm(display->drm_conn, -1, display);
 		rc |= dsi_display_set_power(display->drm_conn, SDE_MODE_DPMS_ON, display);
 		break;
 	case 1: // LP1, Doze mode
-		if (display->panel->bl_config.is_hbm_on)
-			rc = dsi_panel_set_hbm_locked(display->panel, -1);
+		if (bl_config->is_hbm_on)
+			rc = dsi_display_set_hbm(display->drm_conn, -1, display);
 		rc |= dsi_display_set_power(display->drm_conn, SDE_MODE_DPMS_LP1, display);
 		break;
 	case 2: // LP2, Doze_Suspend mode
-		if (display->panel->bl_config.is_hbm_on)
-			rc = dsi_panel_set_hbm_locked(display->panel, -1);
+		if (bl_config->is_hbm_on)
+			rc = dsi_display_set_hbm(display->drm_conn, -1, display);
 		rc |= dsi_display_set_power(display->drm_conn, SDE_MODE_DPMS_LP2, display);
 		break;
 	case 3: // HBM
 		if (display->panel->power_mode != SDE_MODE_DPMS_ON)
 			rc = dsi_display_set_power(display->drm_conn, SDE_MODE_DPMS_ON, display);
-		rc |= dsi_panel_set_hbm_locked(display->panel,
-					       display->panel->bl_config.bl_max_level);
+		lvl = bl_config->bl_max_level - (bl_config->hbm_transition_point + 1) +
+		      bl_config->hbm_bl_min_level;
+		rc |= dsi_display_set_hbm(display->drm_conn, lvl, display);
 		break;
 	default:
 		DSI_ERR("Invalid mode, mode=%d", mode);
