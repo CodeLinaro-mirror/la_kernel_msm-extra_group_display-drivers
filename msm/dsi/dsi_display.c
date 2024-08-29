@@ -6450,22 +6450,25 @@ static void delay_register_power_notifier_work(struct work_struct *work)
 				      msecs_to_jiffies(DELAY_POWER_NOTIFIER_REG_TIME_MS));
 }
 
-static int dsi_display_power_notifier(struct notifier_block *nb, unsigned long mode, void *data)
+static int dsi_display_power_notifier(struct notifier_block *nb, unsigned long action, void *data)
 {
 	struct dsi_display *display = container_of(nb, struct dsi_display, nb);
+	int mode = (int)action;
 
 	mutex_lock(&display->panel->panel_lock);
 	// This block specifically addresses the Aod-Off scenario where a complete DDIC reset
-	// is required for specific panels if fails to obtain mode from MCU. If so, it toggles
-	// the display reset pin with a controlled delay to ensure a proper reset of the DDIC.
+	// is required for specific panels if fails to obtain mode from MCU or the mode is
+	// idle. If so, it toggles the display reset pin with a controlled delay to ensure a
+	// proper reset of the DDIC.
 	if (display->panel->dsi_panel_reset_delay_on_to_on &&
-	    display->panel->power_mode == SDE_MODE_DPMS_OFF && ((int)mode < 0)) {
+	    display->panel->power_mode == SDE_MODE_DPMS_OFF &&
+	    (mode < 0 || mode == MCU_DISPLAY_IDLE)) {
 		struct panel_event_notification notification;
 		unsigned long delay = display->panel->dsi_panel_reset_delay_on_to_on * 1000;
 
 		DSI_INFO(
-			"Toggling display reset pin with %d ms delay to ensure proper %s ddic reset\n",
-			display->panel->dsi_panel_reset_delay_on_to_on, display->panel->name);
+			"Unexpected power mode %d and trigger complete %s reset with %d ms delay\n",
+			mode, display->panel->name, display->panel->dsi_panel_reset_delay_on_to_on);
 		if (dsi_panel_reset(display->panel)) {
 			mutex_unlock(&display->panel->panel_lock);
 			return 0;
