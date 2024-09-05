@@ -4765,7 +4765,10 @@ int dsi_panel_set_nolp(struct dsi_panel *panel)
 	     panel->power_mode == SDE_MODE_DPMS_LP2))
 		dsi_pwr_panel_regulator_mode_set(&panel->power_info,
 			"ibb", REGULATOR_MODE_NORMAL);
-	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_NOLP);
+	if (panel->actual_power_mode == SDE_MODE_DPMS_ON)
+		DSI_INFO("[%s] skip panel on from idle\n", panel->name);
+	else
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_NOLP);
 	SDE_EVT32(panel->power_mode, SDE_MODE_DPMS_ON, rc);
 	if (rc) {
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_NOLP cmd, rc=%d\n", panel->name, rc);
