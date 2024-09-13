@@ -226,9 +226,11 @@ void dsi_rect_intersect(const struct dsi_rect *r1,
 
 static inline void pwr_state_changed(struct dsi_display *display)
 {
-	struct sde_connector *c_conn = to_sde_connector(display->drm_conn);
+	if (display->drm_conn) {
+		struct sde_connector *c_conn = to_sde_connector(display->drm_conn);
 
-	sysfs_notify(&c_conn->sysfs_dev->kobj, "panel_power_state", NULL);
+		sysfs_notify(&c_conn->sysfs_dev->kobj, "panel_power_state", NULL);
+	}
 }
 
 static u64 scale_backlight_locked(struct dsi_panel *panel, u32 bl_lvl)
@@ -6314,8 +6316,11 @@ static int dsi_display_init(struct dsi_display *display)
 	if (rc) {
 		DSI_ERR("component add failed, rc=%d\n", rc);
 	} else {
-		c_conn = to_sde_connector(display->drm_conn);
-		dsi_panel_assign_sde_conn_sysfs_dev_kobj(display->panel, &c_conn->sysfs_dev->kobj);
+		if (display->drm_conn) {
+			c_conn = to_sde_connector(display->drm_conn);
+			dsi_panel_assign_sde_conn_sysfs_dev_kobj(display->panel,
+								 &c_conn->sysfs_dev->kobj);
+		}
 	}
 
 	DSI_DEBUG("component add success: %s\n", display->name);
