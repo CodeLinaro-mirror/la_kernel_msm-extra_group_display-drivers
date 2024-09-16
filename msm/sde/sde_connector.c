@@ -135,10 +135,10 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 
 	brightness = bd->props.brightness;
 
-	if ((bd->props.power != FB_BLANK_UNBLANK) ||
-			(bd->props.state & BL_CORE_FBBLANK) ||
-			(bd->props.state & BL_CORE_SUSPENDED))
-		brightness = 0;
+	if (backlight_is_blank(bd)) {
+		SDE_INFO("skipping bl update due to panel OFF state");
+		return 0;
+	}
 
 	display = (struct dsi_display *) c_conn->display;
 	if (brightness > display->panel->bl_config.brightness_max_level)
@@ -1227,7 +1227,8 @@ void sde_connector_helper_bridge_disable(struct drm_connector *connector)
 	if (!sde_in_trusted_vm(sde_kms) && c_conn->bl_device && !poms_pending) {
 		c_conn->bl_device->props.power = FB_BLANK_POWERDOWN;
 		c_conn->bl_device->props.state |= BL_CORE_FBBLANK;
-		backlight_update_status(c_conn->bl_device);
+		if (c_conn->bl_device->props.brightness != 0)
+			SDE_ERROR("brightness is not set to 0 before panel off\n");
 	}
 
 	c_conn->allow_bl_update = false;
@@ -1271,7 +1272,7 @@ void sde_connector_helper_bridge_enable(struct drm_connector *connector)
 	if (!sde_in_trusted_vm(sde_kms) && c_conn->bl_device && !display->poms_pending) {
 		c_conn->bl_device->props.power = FB_BLANK_UNBLANK;
 		c_conn->bl_device->props.state &= ~BL_CORE_FBBLANK;
-		// skip restoring panel brightness when panel on sequence is skipped.
+		/* skip restoring panel brightness when panel on sequence is skipped */
 		if (!(display->panel->skip_panel_on_from_off))
 			backlight_update_status(c_conn->bl_device);
 	}
