@@ -230,6 +230,8 @@ static inline void pwr_state_changed(struct dsi_display *display)
 		struct sde_connector *c_conn = to_sde_connector(display->drm_conn);
 
 		sysfs_notify(&c_conn->sysfs_dev->kobj, "panel_power_state", NULL);
+	} else {
+		DSI_ERR("%s failed!\n", __func__);
 	}
 }
 
@@ -6282,7 +6284,6 @@ static int dsi_display_init(struct dsi_display *display)
 {
 	int rc = 0;
 	struct platform_device *pdev = display->pdev;
-	struct sde_connector *c_conn;
 
 	mutex_init(&display->display_lock);
 
@@ -6315,12 +6316,6 @@ static int dsi_display_init(struct dsi_display *display)
 	rc = component_add(&pdev->dev, &dsi_display_comp_ops);
 	if (rc) {
 		DSI_ERR("component add failed, rc=%d\n", rc);
-	} else {
-		if (display->drm_conn) {
-			c_conn = to_sde_connector(display->drm_conn);
-			dsi_panel_assign_sde_conn_sysfs_dev_kobj(display->panel,
-								 &c_conn->sysfs_dev->kobj);
-		}
 	}
 
 	DSI_DEBUG("component add success: %s\n", display->name);

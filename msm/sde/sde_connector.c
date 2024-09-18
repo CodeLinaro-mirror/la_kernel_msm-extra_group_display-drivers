@@ -3427,6 +3427,14 @@ int sde_connector_post_init(struct drm_device *dev, struct drm_connector *conn)
 			rc = -EINVAL;
 		else
 			rc = PTR_ERR(c_conn->sysfs_dev);
+	} else {
+		struct dsi_display *display = c_conn->display;
+
+		if (display)
+			dsi_panel_assign_sde_conn_sysfs_dev_kobj(display->panel,
+								 &c_conn->sysfs_dev->kobj);
+		else
+			SDE_ERROR("setup panel's conn_dev_kobj failed!\n");
 	}
 
 	return rc;
