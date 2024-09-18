@@ -3831,7 +3831,10 @@ static void dsi_panel_setup_vm_ops(struct dsi_panel *panel, bool trusted_vm_env)
 
 void dsi_panel_assign_sde_conn_sysfs_dev_kobj(struct dsi_panel *panel, struct kobject *kobj)
 {
-	panel->conn_dev_kobj = kobj;
+	if (panel)
+		panel->conn_dev_kobj = kobj;
+	else
+		DSI_ERR("%s failed!\n", __func__);
 }
 
 struct dsi_panel *dsi_panel_get(struct device *parent,
