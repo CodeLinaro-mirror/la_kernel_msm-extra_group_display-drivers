@@ -711,7 +711,7 @@ static int dsi_display_register_te_irq(struct dsi_display *display)
 
 error:
 	/* disable the TE based ESD check */
-	DSI_WARN("Unable to register for TE IRQ\n");
+	DSI_WARN("Unable to register for TE IRQ, rc = %d\n", rc);
 	if (display->panel->esd_config.status_mode == ESD_MODE_PANEL_TE)
 		display->panel->esd_config.esd_enabled = false;
 	return rc;
@@ -1111,11 +1111,12 @@ static int dsi_display_status_bta_request(struct dsi_display *display)
 
 static void dsi_display_release_te_irq(struct dsi_display *display)
 {
+	struct device *dev = &display->pdev->dev;
 	int te_irq = 0;
 
 	te_irq = gpio_to_irq(display->disp_te_gpio);
 	if (te_irq)
-		free_irq(te_irq, display);
+		devm_free_irq(dev, te_irq, display);
 }
 
 static int dsi_display_status_check_te(struct dsi_display *display,
@@ -1137,13 +1138,14 @@ static int dsi_display_status_check_te(struct dsi_display *display,
 
 	dsi_display_change_te_irq_status(display, true);
 
+	rc = 1;
 	for (i = 0; i < rechecks; i++) {
 		reinit_completion(&display->esd_te_gate);
 		if (!wait_for_completion_timeout(&display->esd_te_gate,
 					esd_te_timeout)) {
 			DSI_ERR("TE check failed\n");
-			dsi_display_change_te_irq_status(display, false);
-			return -EINVAL;
+			rc = -EINVAL;
+			break;
 		}
 	}
 
